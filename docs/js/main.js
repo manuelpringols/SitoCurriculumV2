@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 import { DeviceManager } from './utils/DeviceManager.js';
-import { Touchpad } from './utils/Touchpad.js';
+import { Navigation } from './utils/Navigation.js';
 import { Universe } from './scene/Universe.js';
 import { MilkyWay } from './scene/MilkyWay.js';
 import { Sun } from './planets/Sun.js';
@@ -129,21 +129,20 @@ class App {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.055;
-    this.controls.minDistance = 260;   // il sole ha raggio 200: non ci si entra dentro
-    this.controls.maxDistance = this.device.isMobile ? 3200 : 3800;
     this.controls.autoRotate = true;
     this.controls.autoRotateSpeed = 0.15;
     this.controls.enablePan = true;
     this.controls.panSpeed = 0.6;
     this.controls.screenSpacePanning = false;
-    this.controls.maxTargetRadius = 120;
     this.controls.minPolarAngle = Math.PI * 0.05;
     this.controls.maxPolarAngle = Math.PI * 0.95;
     this.controls.touches = {
       ONE: THREE.TOUCH.ROTATE,
-      TWO: THREE.TOUCH.DOLLY_ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
     };
-    this.touchpad = new Touchpad(this.controls, this.camera, this.renderer.domElement);
+    this.nav = new Navigation(
+      this.controls, this.camera, this.renderer.domElement, () => this.planets
+    );
   }
 
   /* ══════════════════════════════ SCENA ═══════════════════════════════ */
@@ -783,11 +782,22 @@ class App {
       this.pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
     });
 
-    canvas.addEventListener('click', () => this._onClick());
+    /* Un trascinamento che finisce su un pianeta non è un clic */
+    let downX = 0, downY = 0, multi = false;
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.isPrimary) { downX = e.clientX; downY = e.clientY; }
+    });
+    canvas.addEventListener('touchstart', (e) => {
+      multi = e.touches.length > 1;
+    }, { passive: true });
+    const moved = (p) => Math.hypot(p.clientX - downX, p.clientY - downY) > 8;
+
+    canvas.addEventListener('click', (e) => { if (!moved(e)) this._onClick(); });
 
     canvas.addEventListener('touchend', (e) => {
       if (e.changedTouches.length === 0) return;
       const t = e.changedTouches[0];
+      if (multi || moved(t)) return;
       this.pointer.x = (t.clientX / window.innerWidth) * 2 - 1;
       this.pointer.y = -(t.clientY / window.innerHeight) * 2 + 1;
       this._onClick();
@@ -813,23 +823,28 @@ class App {
       return;
     }
 
-    this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hits = this.raycaster.intersectObjects(this.planets.map(p => p.mesh), false);
+    const planet = this._pickPlanet();
+    if (planet) this._zoomToPlanet(planet);
+  }
 
-    if (hits.length > 0) {
-      const planet = hits[0].object.userData.planetRef;
-      if (planet) this._zoomToPlanet(planet);
-    }
+  /* Pianeta sotto il puntatore, se non è nascosto dietro il sole */
+  _pickPlanet() {
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+    const [hit] = this.raycaster.intersectObjects(this.planets.map(p => p.mesh), false);
+    if (!hit) return null;
+
+    const { ray } = this.raycaster;
+    const toSun = -ray.origin.dot(ray.direction);
+    const sunInFront = toSun > 0 && toSun < hit.distance
+      && ray.distanceSqToPoint(this.sun.group.position) < 200 * 200;
+    return sunInFront ? null : hit.object.userData.planetRef;
   }
 
   _checkHover() {
     if (this._booting || this._lockedPlanet || this._zooming) return;
 
-    this.raycaster.setFromCamera(this.pointer, this.camera);
-    const hits = this.raycaster.intersectObjects(this.planets.map(p => p.mesh), false);
-
-    if (hits.length > 0) {
-      const planet = hits[0].object.userData.planetRef;
+    const planet = this._pickPlanet();
+    if (planet) {
       if (planet !== this._hovered) {
         this._hovered?.highlight(false);
         this._hovered = planet;
@@ -999,8 +1014,15 @@ class App {
       this._updateCursor();
     }
 
-    this.touchpad.update(delta);
-    if (!this._zooming && !this._lockedPlanet) this.controls.update();
+    if (this._zooming) {
+      /* Volo automatico: se la rotta attraversa il sole, ci gira attorno */
+      this.nav.stop();
+      this.nav.keepOutOfSun();
+      this.camera.lookAt(this.controls.target);
+    } else if (!this._lockedPlanet) {
+      this.nav.update(delta);
+      this.controls.update();
+    }
 
     this.postfx.render();
   }
