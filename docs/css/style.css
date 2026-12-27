@@ -103,75 +103,99 @@ img.emoji {
   margin-top: 8px;
 }
 
-/* ── Planet tags — sempre visibili sopra ogni pianeta ── */
-.planet-tag {
-  position: fixed;
-  pointer-events: none;
-  z-index: 10;
-  text-align: center;
-  transform: translate(-50%, -100%) scale(0.72);
-  opacity: 0.55;
-  filter: brightness(0.55);
-  transition: transform 0.22s ease, opacity 0.22s ease, filter 0.22s ease;
-  background: rgba(0, 245, 255, 0.05);
-  border: 1px solid rgba(0, 245, 255, 0.18);
-  border-radius: 4px;
-  padding: 5px 14px 6px;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  white-space: nowrap;
-  line-height: 1;
-}
-.planet-tag--active {
-  transform: translate(-50%, -100%) scale(1.0);
-  opacity: 1;
-  filter: none;
-}
-.planet-tag--hidden {
-  opacity: 0 !important;
-}
-.planet-tag-name {
-  display: block;
+/* ── Nome del pianeta in due lingue: EARTH ◆ TERRA ──
+   --accent è il colore del pianeta, impostato da main.js */
+.pn-en, .pn-it {
   font-family: var(--font-title);
-  font-size: 0.52rem;
   font-weight: 700;
-  color: #4a9ec8;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-}
-.planet-tag-section {
-  display: block;
-  font-family: var(--font-title);
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: var(--cyan);
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  margin-top: 3px;
+}
+.pn-en { color: rgba(214, 236, 248, 0.72); }
+.pn-it { color: var(--accent, var(--cyan)); }
+.pn-sep {
+  display: inline-block;
+  width: 0.36em; height: 0.36em;
+  margin: 0 0.55em 0 0.4em;      /* compensa il letter-spacing a sinistra */
+  vertical-align: 0.17em;
+  background: var(--accent, var(--cyan));
+  transform: rotate(45deg);
 }
 
-/* ── Label pianeta (hover/tap) ── */
+/* ── Etichette: sui pianeti (sempre visibili) e sul pianeta scelto ──
+   Niente backdrop-filter né filter: seguono i pianeti a ogni frame */
+.planet-tag, #planet-label {
+  --edge: rgba(0, 245, 255, 0.22);
+  --edge: color-mix(in srgb, var(--accent, #00f5ff) 34%, transparent);
+  pointer-events: none;
+  text-align: center;
+  white-space: nowrap;
+  line-height: 1;
+  background: linear-gradient(180deg, rgba(6, 18, 40, 0.80), rgba(3, 9, 24, 0.58));
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+}
+/* Filo di luce in alto, nel colore del pianeta */
+.planet-tag::before, #planet-label::before {
+  content: '';
+  position: absolute;
+  top: -1px; left: 14%; right: 14%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent, #00f5ff), transparent);
+}
+/* Asticella che collega l'etichetta al pianeta */
+.planet-tag::after, #planet-label::after {
+  content: '';
+  position: absolute;
+  top: 100%; left: calc(50% + var(--stem, 0px));
+  width: 1px; height: 13px;
+  background: linear-gradient(180deg, var(--accent, #00f5ff), transparent);
+}
+
+.planet-tag {
+  position: fixed;
+  z-index: 10;
+  padding: 7px 12px 8px;
+  opacity: 0.86;
+  transform: translate(-50%, calc(-100% - 6px));
+  transform-origin: 50% 100%;
+  transition: transform 0.22s ease, opacity 0.22s ease;
+}
+.planet-tag--active {
+  opacity: 1;
+  transform: translate(-50%, calc(-100% - 6px)) scale(1.12);
+  box-shadow: 0 0 22px var(--edge);
+}
+.planet-tag--hidden { opacity: 0 !important; }
+
+.planet-tag-name { display: block; font-size: 0.56rem; }
+.planet-tag-section {
+  display: block;
+  margin-top: 6px;
+  font-family: var(--font-title);
+  font-size: 0.80rem;
+  font-weight: 700;
+  color: var(--cyan);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
 #planet-label {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  background: rgba(0, 245, 255, 0.08);
-  border: 1px solid rgba(0, 245, 255, 0.3);
-  border-radius: 4px;
-  padding: 8px 20px;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  padding: 10px 20px 11px;
+  box-shadow: 0 0 26px var(--edge);
   transition: opacity 0.3s ease;
 }
-
-#planet-label.hidden { opacity: 0; pointer-events: none; }
-
-#planet-name {
+#planet-label.hidden { opacity: 0; }
+#planet-name { display: block; font-size: 0.68rem; }
+#planet-category {
+  display: block;
+  margin-top: 8px;
   font-family: var(--font-title);
-  font-size: clamp(0.8rem, 2.5vw, 1.1rem);
+  font-size: clamp(0.95rem, 2vw, 1.15rem);
+  font-weight: 700;
   color: var(--cyan);
-  letter-spacing: 0.2em;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
 }
 
@@ -340,10 +364,10 @@ img.emoji {
   }
 }
 @media (max-width: 767px) {
-  .planet-tag {
-    opacity: 1;
-    filter: none;
-  }
+  .planet-tag { padding: 6px 9px 7px; opacity: 0.94; }
+  .planet-tag-name { font-size: 0.50rem; }
+  .planet-tag-section { font-size: 0.70rem; margin-top: 5px; }
+  .pn-en, .pn-it { letter-spacing: 0.10em; }
 }
 
 @media (max-width: 767px) {

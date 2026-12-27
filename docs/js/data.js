@@ -15,6 +15,8 @@ export const SECTIONS = {
   chisono: {
     title: 'Chi Sono',
     planet: 'Earth',
+    pianeta: 'Terra',
+    colore: '#6ab6ff',
     icon: '🌍',
     content: `Sono Manuel Cerqua, sviluppatore con cinque anni di studio autonomo
 su documentazione ufficiale e libri tecnici. La passione per questo
@@ -26,6 +28,8 @@ in consulenza, con un occhio sempre puntato verso la cybersecurity.`,
   esperienze: {
     title: 'Esperienze',
     planet: 'Mars',
+    pianeta: 'Marte',
+    colore: '#ff8a66',
     icon: '🔴',
     items: [
       {
@@ -55,6 +59,8 @@ in consulenza, con un occhio sempre puntato verso la cybersecurity.`,
   istruzione: {
     title: 'Istruzione',
     planet: 'Saturn',
+    pianeta: 'Saturno',
+    colore: '#ffdda0',
     icon: '🪐',
     items: [
       {
@@ -87,6 +93,8 @@ in consulenza, con un occhio sempre puntato verso la cybersecurity.`,
   competenze: {
     title: 'Competenze',
     planet: 'Neptune',
+    pianeta: 'Nettuno',
+    colore: '#6f9bff',
     icon: '🔵',
     gruppi: [
       { label: 'Linguaggi', items: ['Java', 'JavaScript', 'SQL', 'HTML', 'CSS'] },
@@ -100,6 +108,8 @@ in consulenza, con un occhio sempre puntato verso la cybersecurity.`,
   devops: {
     title: 'Infra & Progetti',
     planet: 'Jupiter',
+    pianeta: 'Giove',
+    colore: '#ffb870',
     icon: '🟠',
     items: [
       {
@@ -124,6 +134,8 @@ in consulenza, con un occhio sempre puntato verso la cybersecurity.`,
   contatti: {
     title: 'Contatti',
     planet: 'Mercury',
+    pianeta: 'Mercurio',
+    colore: '#d3cdc2',
     icon: '☿',
     links: [
       { label: 'Email', url: 'mailto:manuelpringols@gmail.com', icon: '📧' },
@@ -132,7 +144,9 @@ in consulenza, con un occhio sempre puntato verso la cybersecurity.`,
   },
   
   singularity: {
-    planet: 'Singolarità',
+    planet: 'Singularity',
+    pianeta: 'Singolarità',
+    colore: '#b98bff',
     title: 'Genesi',
   },
 };

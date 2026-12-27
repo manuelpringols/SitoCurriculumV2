@@ -16,6 +16,13 @@ import { PostFX } from './effects/PostFX.js';
 import { SECTIONS } from './data.js';
 import { PANEL_DATA } from './panelData.js';
 import { Singularity } from './planets/Singularity.js';
+
+/* Nome del pianeta nelle due lingue: EARTH ◆ TERRA */
+const planetNames = ({ planet = '', pianeta = '' }) => `
+  <span class="pn-en" lang="en">${planet}</span>
+  <i class="pn-sep" aria-hidden="true"></i>
+  <span class="pn-it">${pianeta}</span>`;
+
 class App {
   constructor() {
     this.device = new DeviceManager();
@@ -225,10 +232,14 @@ class App {
       const tag = document.createElement('div');
       tag.className = 'planet-tag';
       tag.innerHTML = `
-        <span class="planet-tag-name">${(section.planet ?? '').toUpperCase()}</span>
-        <span class="planet-tag-section">${(section.title ?? '').toUpperCase()}</span>
+        <span class="planet-tag-name">${planetNames(section)}</span>
+        <span class="planet-tag-section">${section.title ?? ''}</span>
       `;
+      tag.style.setProperty('--accent', section.colore ?? '#00f5ff');
       hud.appendChild(tag);
+      /* Mezza larghezza, per tenere l'etichetta dentro lo schermo senza
+         rileggere il layout a ogni frame */
+      new ResizeObserver(() => { tag._half = tag.offsetWidth / 2; }).observe(tag);
       p._tag = tag;
     });
   }
@@ -459,7 +470,15 @@ class App {
       const x = (projected.x * 0.5 + 0.5) * window.innerWidth;
       const y = (-projected.y * 0.5 + 0.5) * window.innerHeight;
 
-      p._tag.style.left = `${x}px`;
+      /* Vicino ai bordi l'etichetta scorre verso l'interno; l'asticella resta sul
+         pianeta. Lo scorrimento ha un massimo, così se il pianeta esce, esce anche lei */
+      const half = p._tag._half ?? 0;
+      const inside = Math.max(half + 8, Math.min(window.innerWidth - half - 8, x));
+      const maxShift = Math.max(0, half - 12);
+      const shift = Math.max(-maxShift, Math.min(maxShift, inside - x));
+
+      p._tag.style.left = `${x + shift}px`;
+      p._tag.style.setProperty('--stem', `${-shift}px`);
       p._tag.style.top = `${y}px`;
       p._tag.classList.remove('planet-tag--hidden');
       p._tag.classList.toggle('planet-tag--active', p === this._hovered);
@@ -568,8 +587,8 @@ class App {
     panel.style.opacity = '';
     panel.style.transform = '';
 
-    document.getElementById('panel-planet-name').textContent =
-      (section.planet ?? '').toUpperCase();
+    document.getElementById('panel-planet-name').innerHTML = planetNames(section);
+    panel.style.setProperty('--accent', section.colore ?? '#00f5ff');
     document.getElementById('panel-section-title').textContent =
       (section.title ?? '').toUpperCase();
 
@@ -876,11 +895,14 @@ class App {
   }
 
   _setLabelText(sectionKey) {
+    if (sectionKey === this._labelKey) return;   // chiamata a ogni frame: riscrive solo se cambia
+    this._labelKey = sectionKey;
+
     const section = SECTIONS[sectionKey] ?? {};
-    document.getElementById('planet-name').textContent =
-      (section.planet ?? '').toUpperCase();
-    document.getElementById('planet-category').textContent =
-      (section.title ?? '').toUpperCase();
+    document.getElementById('planet-name').innerHTML = planetNames(section);
+    document.getElementById('planet-category').textContent = section.title ?? '';
+    document.getElementById('planet-label')
+      .style.setProperty('--accent', section.colore ?? '#00f5ff');
   }
 
   _showFloatingLabel(sectionKey, planet) {
