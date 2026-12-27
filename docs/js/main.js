@@ -43,8 +43,55 @@ class App {
     this._setupInteraction();
     this._setupResize();
     this._setupGlitch();
-    this._bootSequence();
-    this._loop();
+    this._setupHintGlow();
+    this._preload().then(() => {
+      this._bootSequence();
+      this._loop();
+    });
+  }
+
+  /* ══════════════════════════════ PRELOAD ════════════════════════════ */
+
+  /**
+   * Compila gli shader e carica le texture sulla GPU mentre è visibile la
+   * schermata di caricamento: farlo al primo frame bloccava la pagina.
+   * Se qualcosa va storto o la rete è lenta, dopo 6s si parte comunque.
+   */
+  async _preload() {
+    const work = async () => {
+      /* Stesso render target usato da PostFX: gli shader dipendono da questo */
+      this.renderer.setRenderTarget(this.postfx.composer.readBuffer);
+      const compiled = this.renderer.compileAsync(this.scene, this.camera);
+      this.renderer.setRenderTarget(null);
+
+      const textures = new Set();
+      this.scene.traverse(o => {
+        Object.values(o.material?.uniforms ?? {}).forEach(u => {
+          if (u.value?.isTexture) textures.add(u.value);
+        });
+      });
+
+      await Promise.all([compiled, this._texturesLoaded]);
+
+      for (const tex of textures) {
+        if (!tex.image?.width) continue;
+        this.renderer.initTexture(tex);
+        await new Promise(r => setTimeout(r));   // una per volta: niente blocco unico
+      }
+    };
+
+    try {
+      await Promise.race([work(), new Promise(r => setTimeout(r, 6000))]);
+    } catch (e) {
+      console.warn('[Preload]', e);
+    }
+  }
+
+  /* Copia il testo dell'hint per il livello di alone animato in CSS */
+  _setupHintGlow() {
+    document.querySelectorAll('#hint-block span').forEach(el => {
+      el.dataset.glow = el.textContent;
+    });
   }
 
   /* ══════════════════════════════ RENDERER ═══════════════════════════ */
@@ -57,7 +104,7 @@ class App {
     const canvas = document.getElementById('canvas');
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: this.device.antialias,
+      antialias: false,   // si disegna tutto via EffectComposer: l'MSAA qui non ha effetto, costa e basta
       powerPreference: this.device.isMobile ? 'low-power' : 'high-performance',
     });
     this.renderer.setPixelRatio(this.device.pixelRatio);
@@ -99,6 +146,9 @@ class App {
 
   /* ══════════════════════════════ SCENA ═══════════════════════════════ */
   _setupScene() {
+    this._texturesLoaded = new Promise(resolve => {
+      THREE.DefaultLoadingManager.onLoad = resolve;
+    });
     this.scene = new THREE.Scene();
     this.universe = new Universe(this.scene, this.device);
     this.milkyWay = new MilkyWay(this.scene, this.device);

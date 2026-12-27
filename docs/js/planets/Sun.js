@@ -45,19 +45,42 @@ export class Sun {
         varying vec3 vNormal;
         varying vec3 vLocalPos;
 
+        /* fbm con numero di ottave scelto: i dettagli più fini non si vedono */
+        float fbmN(vec3 p, int oct) {
+          float v = 0.0;
+          float a = 0.5;
+          for (int i = 0; i < oct; i++) {
+            v += a * snoise(p);
+            p  = p * 2.02 + vec3(100.0);
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        /* Macchie: le ultime 2 ottave valgono al massimo 0.1875, quindi se le
+           prime 2 sono troppo basse la soglia 0.85 è irraggiungibile → salta */
+        float sunSpots(vec3 p) {
+          float v = 0.5 * ridged(p) + 0.25 * ridged(p * 2.1);
+          if (v < 0.6625) return 0.0;
+          v += 0.125 * ridged(p * 4.41) + 0.0625 * ridged(p * 9.261);
+          return smoothstep(0.85, 1.0, v);
+        }
+
         void main() {
           vec3 p = normalize(vLocalPos) * 3.0;
 
           float t = uTime * 0.12;
-          float n1 = fbm(p * 1.5  + vec3( t,  t * 0.7, -t * 0.4));
-          float n2 = fbm(p * 4.0  + vec3(-t * 0.5, t * 0.9, t * 0.6) + n1 * 0.8);
-          float n3 = fbm(p * 9.0  + vec3( t * 1.2, -t * 0.5, t * 0.8));
+          float n1 = fbmN(p * 1.5  + vec3( t,  t * 0.7, -t * 0.4), 4);
+          float n2 = fbmN(p * 4.0  + vec3(-t * 0.5, t * 0.9, t * 0.6) + n1 * 0.8, 4);
+          float n3 = fbmN(p * 9.0  + vec3( t * 1.2, -t * 0.5, t * 0.8), 3);
           float plasma = n1 * 0.5 + n2 * 0.35 + n3 * 0.15;
 
-          float granul = ridgedFbm(p * 18.0 + uTime * 0.1) * 0.15;
+          /* 2 ottave + 0.13 = media delle due più fini, tolte */
+          vec3  g = p * 18.0 + uTime * 0.1;
+          float granul = (0.5 * ridged(g) + 0.25 * ridged(g * 2.1) + 0.13) * 0.15;
           plasma += granul;
 
-          float spots = smoothstep(0.85, 1.0, ridgedFbm(p * 2.0));
+          float spots = sunSpots(p * 2.0);
           plasma *= 1.0 - spots * 0.7;
 
           /* Palette rossastra — valori RAW bassi perché il bloom li amplifica.

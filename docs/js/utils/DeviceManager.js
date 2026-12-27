@@ -49,7 +49,6 @@ export class DeviceManager {
     return Math.min(dpr, 2.0);
   }
 
-  get antialias() { return !this.isMobile; }
   get shadowsEnabled() { return !this.isMobile; }
 
   get starCount() {

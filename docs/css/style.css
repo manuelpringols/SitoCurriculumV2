@@ -189,7 +189,7 @@ img.emoji {
 
   /* aggiunta: pill container */
   background: rgba(0, 4, 20, 0.50);
-  border: 1px solid rgba(255, 209, 102, 0.22);
+  border: 1px solid rgba(255, 209, 102, 0.18);
   border-radius: 28px;
   padding: 11px 28px;
   backdrop-filter: blur(10px);
@@ -205,12 +205,13 @@ img.emoji {
   color: #ffd166;
   letter-spacing: 0.12em;
   font-weight: 400;
+  position: relative;
   text-shadow:
-    0 0 14px rgba(255, 209, 102, 0.80),
-    0 0 38px rgba(255, 209, 102, 0.35);
+    0 0 10px rgba(255, 209, 102, 0.55),
+    0 0 28px rgba(255, 209, 102, 0.20);
 }
 
-.hint-desktop { display: inline; }
+.hint-desktop { display: inline-block; }
 .hint-mobile  { display: none; }
 
 /* ══════════════════════════════════════════════
@@ -269,40 +270,43 @@ img.emoji {
   animation: blink 1.4s steps(3, end) infinite;
 }
 
-@keyframes hint-glow {
-  0%, 100% {
-    text-shadow:
-      0 0 10px rgba(255, 209, 102, 0.55),
-      0 0 28px rgba(255, 209, 102, 0.20);
-  }
-  50% {
-    text-shadow:
-      0 0 20px rgba(255, 209, 102, 1.0),
-      0 0 55px rgba(255, 209, 102, 0.55),
-      0 0 90px rgba(255, 209, 102, 0.18);
-  }
+/*
+ * Pulsazione dell'hint: si anima SOLO opacity su due livelli già disegnati.
+ * Animare text-shadow / box-shadow costringe il browser a ridisegnare
+ * le ombre sfocate a ogni frame e faceva scattare tutto il sito.
+ */
+@keyframes hint-pulse {
+  0%, 100% { opacity: 0; }
+  50%      { opacity: 1; }
 }
 
-@keyframes hint-border-pulse {
-  0%, 100% {
-    border-color: rgba(255, 209, 102, 0.18);
-    box-shadow: none;
-  }
-  50% {
-    border-color: rgba(255, 209, 102, 0.48);
-    box-shadow: 0 0 18px rgba(255, 209, 102, 0.14);
-  }
+#hint-block::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1px solid rgba(255, 209, 102, 0.36);
+  box-shadow: 0 0 18px rgba(255, 209, 102, 0.14);
+  pointer-events: none;
+  will-change: opacity;
+  animation: hint-pulse 2.8s ease-in-out infinite;
 }
 
-/* aggiungi animation ai due selettori esistenti: */
-#hint-block {
-  /* ...proprietà già presenti... */
-  animation: hint-border-pulse 2.8s ease-in-out infinite;
-}
-
-#hint-block span {
-  /* ...proprietà già presenti... */
-  animation: hint-glow 2.8s ease-in-out infinite;
+/* Copia del testo (data-glow, impostato da main.js) con il solo alone intenso */
+#hint-block span::after {
+  content: attr(data-glow);
+  content: attr(data-glow) / "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  color: transparent;
+  text-shadow:
+    0 0 20px rgba(255, 209, 102, 1.0),
+    0 0 55px rgba(255, 209, 102, 0.55),
+    0 0 90px rgba(255, 209, 102, 0.18);
+  pointer-events: none;
+  will-change: opacity;
+  animation: hint-pulse 2.8s ease-in-out infinite;
 }
 
 @keyframes spin  { to { transform: rotate(360deg); } }
@@ -313,7 +317,7 @@ img.emoji {
 ══════════════════════════════════════════════ */
 @media (max-width: 767px) {
   .hint-desktop { display: none; }
-  .hint-mobile  { display: inline; }
+  .hint-mobile  { display: inline-block; }
 
   #main-title {
     /* su mobile very small screen togliamo il nowrap */
