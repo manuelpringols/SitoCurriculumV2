@@ -12,13 +12,13 @@ import * as THREE from 'three';
  * camera restano dentro LIMITS e fuori da sole e pianeti.
  */
 const LIMITS = {
-  pivotRadius: 1600,     // appena oltre l'orbita più esterna (1490)
+  pivotRadius: 1750,     // appena oltre l'orbita più esterna (1640)
   pivotHeight: 250,
   cameraRadius: 3800,    // le stelle partono da 5000
   sunRadius: 260,        // il sole ha raggio 200
   planetFactor: 1.8,     // distanza minima da un pianeta, in raggi
 };
-const HOME_DISTANCE = 1500;  // da qui in poi il perno è di nuovo sul sole
+const HOME_DISTANCE = 1900;  // da qui in poi il perno è di nuovo sul sole
 const MIN_DISTANCE = 120;
 
 const PINCH_SPEED = 0.01;

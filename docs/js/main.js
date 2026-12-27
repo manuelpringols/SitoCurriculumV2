@@ -122,7 +122,15 @@ class App {
     this.camera = new THREE.PerspectiveCamera(
       fov, window.innerWidth / window.innerHeight, 0.1, 30000
     );
-    this.camera.position.set(0, 300, this.device.isMobile ? 1670 : 1340);
+    this.camera.position.copy(this._homePosition());
+  }
+
+  /* Vista iniziale: abbastanza dall'alto da vedere le orbite aperte, non in fila */
+  _homePosition() {
+    const [distance, elevation] = this.device.isMobile ? [2300, 42] : [1750, 30];
+    return new THREE.Vector3().setFromSphericalCoords(
+      distance, THREE.MathUtils.degToRad(90 - elevation), 0
+    );
   }
 
   _setupControls() {
@@ -157,31 +165,40 @@ class App {
     this._spawnPlanets();
   }
 
+  /**
+   * Ogni pianeta ha il suo posto: orbite ben distanziate, uno "slot" ogni 60°
+   * e stessa velocità angolare, così la distanza tra loro non cambia mai e non
+   * si ammucchiano. L'ordine degli slot è quello che, su un giro intero, li
+   * tiene più lontani sullo schermo dalla vista iniziale.
+   */
   _spawnPlanets() {
+    const ORBIT_SPEED = 0.07;            // un giro completo in circa due minuti e mezzo
+    const SLOT = Math.PI / 3;
+
     const defs = [
       {
         Class: Earth, key: 'chisono', name: SECTIONS.chisono.title,
-        radius: 36, orbitRadius: 510, orbitSpeed: 0.28, rotSpeed: 0.40, inclination: 0.04
+        radius: 43, orbitRadius: 480, slot: 0, rotSpeed: 0.40, inclination: 0.04
       },
       {
         Class: Mars, key: 'esperienze', name: SECTIONS.esperienze.title,
-        radius: 40, orbitRadius: 660, orbitSpeed: 0.20, rotSpeed: 0.45, inclination: 0.07
+        radius: 46, orbitRadius: 690, slot: 1, rotSpeed: 0.45, inclination: 0.07
       },
       {
         Class: Saturn, key: 'istruzione', name: SECTIONS.istruzione.title,
-        radius: 52, orbitRadius: 900, orbitSpeed: 0.14, rotSpeed: 0.38, inclination: 0.03
+        radius: 60, orbitRadius: 920, slot: 3, rotSpeed: 0.38, inclination: 0.03
       },
       {
         Class: Neptune, key: 'competenze', name: SECTIONS.competenze.title,
-        radius: 46, orbitRadius: 1150, orbitSpeed: 0.09, rotSpeed: 0.42, inclination: 0.05
+        radius: 54, orbitRadius: 1160, slot: 5, rotSpeed: 0.42, inclination: 0.05
       },
       {
         Class: Jupiter, key: 'devops', name: SECTIONS.devops.title,
-        radius: 56, orbitRadius: 1330, orbitSpeed: 0.065, rotSpeed: 0.55, inclination: 0.03
+        radius: 66, orbitRadius: 1400, slot: 4, rotSpeed: 0.55, inclination: 0.03
       },
       {
         Class: Mercury, key: 'contatti', name: SECTIONS.contatti.title,
-        radius: 26, orbitRadius: 1490, orbitSpeed: 0.045, rotSpeed: 0.30, inclination: 0.02
+        radius: 32, orbitRadius: 1640, slot: 2, rotSpeed: 0.30, inclination: 0.02
       },
       {
         Class: Singularity, key: 'singularity', name: 'Genesi',
@@ -191,12 +208,12 @@ class App {
 
     const hud = document.getElementById('hud');
 
-    defs.forEach((def, i) => {
+    defs.forEach((def) => {
       const p = new def.Class(this.scene, {
         name: def.name, radius: def.radius, orbitRadius: def.orbitRadius,
-        orbitSpeed: def.orbitSpeed, rotSpeed: def.rotSpeed, inclination: def.inclination,
+        orbitSpeed: ORBIT_SPEED, rotSpeed: def.rotSpeed, inclination: def.inclination,
         segments: this.device.planetSegments,
-        startAngle: (i / defs.length) * Math.PI * 2,
+        startAngle: ((def.slot ?? 0) + 1) * SLOT,   // +1: all'avvio si vedono tutti e sei
         sectionKey: def.key,
       });
       p.mesh.userData.sectionKey = def.key;
@@ -350,7 +367,7 @@ class App {
 
     const startCamPos = this.camera.position.clone();
     const startTarget = this.controls.target.clone();
-    const endCamPos = new THREE.Vector3(0, 300, this.device.isMobile ? 1670 : 1340);
+    const endCamPos = this._homePosition();
 
     const camProxy = { x: startCamPos.x, y: startCamPos.y, z: startCamPos.z };
     const tgtProxy = { x: startTarget.x, y: startTarget.y, z: startTarget.z };
