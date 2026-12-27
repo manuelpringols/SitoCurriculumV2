@@ -1,7 +1,15 @@
 import * as THREE from 'three';
 import { Planet }      from './Planet.js';
 import { NOISE_GLSL }  from '../shaders/noise.js';
-import { PLANET_VERT } from '../shaders/chunks.js';
+import { PLANET_VERT, PLANET_LIGHT } from '../shaders/chunks.js';
+
+/* Anelli, in raggi del pianeta: usati sia dalla geometria sia dalle ombre */
+const RING_IN = 1.20;
+const RING_OUT = 2.50;
+const RING_DEFS = `
+#define RING_IN ${RING_IN.toFixed(2)}
+#define RING_OUT ${RING_OUT.toFixed(2)}
+`;
 
 /**
  * Saturn — Istruzione
@@ -37,12 +45,16 @@ export class Saturn extends Planet {
         uTime:         { value: 0 },
         uSunDirection: { value: new THREE.Vector3(1, 0, 0) },
         uTexture:      { value: this.options?._texBody ?? null },
+        uRingTex:      { value: this.options?._texRing ?? null },
+        uRingNormal:   { value: new THREE.Vector3(0, 1, 0) },
       },
       vertexShader: PLANET_VERT,
-      fragmentShader: NOISE_GLSL + /* glsl */`
+      fragmentShader: NOISE_GLSL + PLANET_LIGHT + RING_DEFS + /* glsl */`
         uniform float     uTime;
         uniform vec3      uSunDirection;
         uniform sampler2D uTexture;
+        uniform sampler2D uRingTex;
+        uniform vec3      uRingNormal;
         varying vec3 vWorldNormal;
         varying vec3 vLocalPosition;
         varying vec3 vViewDir;
@@ -60,13 +72,19 @@ export class Saturn extends Planet {
           surface = mix(surface, vec3(0.55, 0.45, 0.25), polarHex * 0.5);
 
           vec3  Nw       = normalize(vWorldNormal);
-          float lightDot = dot(Nw, uSunDirection);
-          float dayMix   = smoothstep(-0.2, 0.3, lightDot);
-          vec3 day   = surface * (0.18 + max(lightDot, 0.0) * 0.52);
-          vec3 night = surface * 0.05;
-          vec3 color = mix(night, day, dayMix);
-          float limb = pow(clamp(dot(Nw, vViewDir), 0.0, 1.0), 0.6);
-          color = mix(color * 0.6, color, limb);
+
+          /* Ombra degli anelli: dal punto verso il sole, dove buca il piano anelli? */
+          float sun  = 1.0;
+          float nl   = dot(uSunDirection, uRingNormal);
+          float t    = -dot(Nw, uRingNormal) / (abs(nl) < 1e-3 ? 1e-3 : nl);
+          float rr   = length(Nw + uSunDirection * t);            // in raggi del pianeta
+          float ruv  = (rr - RING_IN) / (RING_OUT - RING_IN);
+          float ring = textureLod(uRingTex, vec2(clamp(ruv, 0.0, 1.0), 0.5), 2.0).a;
+          float in01 = smoothstep(0.0, 0.03, ruv) * (1.0 - smoothstep(0.97, 1.0, ruv));
+          sun -= ring * in01 * smoothstep(0.0, 0.05, t) * 0.80;
+
+          vec3 color = lightPlanet(surface, surface * 0.07, Nw, normalize(vViewDir),
+            uSunDirection, vec3(1.0, 0.80, 0.50), 0.6, 0.60, sun);
 
           gl_FragColor = vec4(color, 1.0);
         }
@@ -75,6 +93,8 @@ export class Saturn extends Planet {
 
     if (this.options?._texBody)
       this.material.uniforms.uTexture.value = this.options._texBody;
+    if (this.options?._texRing)
+      this.material.uniforms.uRingTex.value = this.options._texRing;
 
     this.mesh = new THREE.Mesh(geo, this.material);
     this.mesh.name = this.name;
@@ -83,8 +103,8 @@ export class Saturn extends Planet {
 
   /* ── Anelli con texture reale ── */
   _buildRings() {
-    const innerR = this.radius * 1.20;
-    const outerR = this.radius * 2.50;
+    const innerR = this.radius * RING_IN;
+    const outerR = this.radius * RING_OUT;
 
     const geo = new THREE.RingGeometry(innerR, outerR, 256, 4);
 
@@ -103,6 +123,9 @@ export class Saturn extends Planet {
       uniforms: {
         uTexture:      { value: this.options?._texRing ?? null },
         uSunDirection: { value: new THREE.Vector3(1, 0, 0) },
+        uCenter:       { value: new THREE.Vector3() },
+        uRadius:       { value: this.radius },
+        uRingNormal:   { value: new THREE.Vector3(0, 1, 0) },
       },
       vertexShader: /* glsl */`
         varying vec2 vUv;
@@ -117,21 +140,31 @@ export class Saturn extends Planet {
       fragmentShader: /* glsl */`
         uniform sampler2D uTexture;
         uniform vec3      uSunDirection;
+        uniform vec3      uCenter;
+        uniform float     uRadius;
+        uniform vec3      uRingNormal;
         varying vec2 vUv;
         varying vec3 vWorldPos;
 
         void main() {
           vec4 ring = texture2D(uTexture, vUv);
 
-          float sunAngle = abs(uSunDirection.y);
-          float light = 0.55 + sunAngle * 0.45;
-          vec3  color = ring.rgb * light;
-          float alpha = ring.a;
+          /* Lato illuminato pieno; dall'altro la luce filtra tra i granelli */
+          vec3  V     = normalize(cameraPosition - vWorldPos);
+          float sameSide = smoothstep(-0.08, 0.08,
+            dot(uSunDirection, uRingNormal) * dot(V, uRingNormal));
+          float through = pow(max(dot(-V, uSunDirection), 0.0), 6.0);
+          float light   = mix(0.50, 0.88, sameSide) + through * 0.55;
 
-          vec2  toFrag = normalize(vWorldPos.xz);
-          vec2  toSun  = normalize(uSunDirection.xz);
-          float shadow = smoothstep(0.88, 1.0, dot(toFrag, -toSun));
-          alpha *= 1.0 - shadow * 0.65;
+          /* Ombra del pianeta: distanza dalla retta punto → sole */
+          vec3  rel    = vWorldPos - uCenter;
+          float along  = dot(rel, uSunDirection);
+          float dist   = length(rel - uSunDirection * along);
+          float shadow = (1.0 - smoothstep(uRadius * 0.94, uRadius * 1.04, dist))
+                       * step(along, 0.0);
+
+          vec3  color = ring.rgb * vec3(1.0, 0.95, 0.87) * light * (1.0 - shadow * 0.94);
+          float alpha = ring.a;
 
           if (alpha < 0.01) discard;
           gl_FragColor = vec4(color, alpha);
@@ -153,11 +186,13 @@ export class Saturn extends Planet {
 
   updateSunDirection(sunWorldPos) {
     super.updateSunDirection(sunWorldPos);
-    if (this.ringMaterial?.uniforms?.uSunDirection) {
-      const dir = new THREE.Vector3()
-        .subVectors(sunWorldPos, this.getWorldPosition())
-        .normalize();
-      this.ringMaterial.uniforms.uSunDirection.value.copy(dir);
-    }
+    if (!this.ringMaterial) return;
+
+    const u = this.ringMaterial.uniforms;
+    u.uSunDirection.value.copy(this.material.uniforms.uSunDirection.value);
+    this.mesh.getWorldPosition(u.uCenter.value);
+    u.uRadius.value = this.radius * this.bodyGroup.scale.x;
+    u.uRingNormal.value.setFromMatrixColumn(this.spinGroup.matrixWorld, 1).normalize();
+    this.material.uniforms.uRingNormal.value.copy(u.uRingNormal.value);
   }
 }

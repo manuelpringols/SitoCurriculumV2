@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Planet } from './Planet.js';
 import { NOISE_GLSL } from '../shaders/noise.js';
-import { PLANET_VERT } from '../shaders/chunks.js';
+import { PLANET_VERT, PLANET_LIGHT } from '../shaders/chunks.js';
 
 /**
  * Earth — Chi Sono
@@ -40,7 +40,7 @@ export class Earth extends Planet {
         uTexNight: { value: this.options?._texNight ?? null },
       },
       vertexShader: PLANET_VERT,
-      fragmentShader: NOISE_GLSL + /* glsl */`
+      fragmentShader: NOISE_GLSL + PLANET_LIGHT + /* glsl */`
         uniform float      uTime;
         uniform vec3       uSunDirection;
         uniform sampler2D  uTexDay;
@@ -73,22 +73,17 @@ export class Earth extends Planet {
           float lightDot = dot(N, uSunDirection);
           float dayMix   = smoothstep(-0.18, 0.22, lightDot);
 
-          vec3 day   = surface * (0.18 + max(lightDot, 0.0) * 0.52);
-
           /* Lato notte: luci città dalla nightmap + tenui emissioni */
-          vec3 cityLights = nightTex * 1.8;
-          vec3 night = surface * 0.03 + cityLights * (1.0 - dayMix) * 0.9;
+          vec3 V     = normalize(vViewDir);
+          vec3 night = surface * 0.035 + nightTex * 1.8 * (1.0 - dayMix) * 0.9;
 
-          vec3 color = mix(night, day, dayMix);
+          vec3 color = lightPlanet(surface, night, N, V,
+            uSunDirection, vec3(0.30, 0.60, 1.0), 0.4, 0.78, 1.0);
 
-          /* Specular sull oceano */
-          vec3  R    = reflect(-uSunDirection, N);
-          float spec = pow(max(dot(vViewDir, R), 0.0), 35.0);
-          color += vec3(1.0, 0.96, 0.82) * spec * dayMix * oceanMask * 0.75;
-
-          /* Limb darkening */
-          float limb = pow(clamp(dot(N, vViewDir), 0.0, 1.0), 0.4);
-          color = mix(color * 0.78, color, limb);
+          /* Riflesso del sole sull'oceano: nucleo stretto + alone largo */
+          float rs   = max(dot(V, reflect(-uSunDirection, N)), 0.0);
+          float spec = pow(rs, 90.0) * 0.9 + pow(rs, 14.0) * 0.18;
+          color += vec3(1.0, 0.86, 0.62) * spec * dayMix * oceanMask;
 
           gl_FragColor = vec4(color, 1.0);
         }
@@ -131,7 +126,10 @@ export class Earth extends Planet {
           c *= 1.0 - smoothstep(0.85, 1.0, lat) * 0.7;
           vec3 N = normalize(vWorldNormal);
           float dayMix = smoothstep(-0.15, 0.3, dot(N, uSunDirection));
-          vec3 cloudCol = mix(vec3(0.05, 0.05, 0.10), vec3(1.0), dayMix);
+          /* Nuvole arrossate dal tramonto lungo il terminatore */
+          float band = (dot(N, uSunDirection) - 0.07) * 6.0;
+          vec3 cloudCol = mix(vec3(0.05, 0.05, 0.10), vec3(1.0, 0.98, 0.95), dayMix);
+          cloudCol = mix(cloudCol, vec3(1.0, 0.52, 0.26), exp(-band * band) * 0.55);
           gl_FragColor = vec4(cloudCol, c * (0.45 + dayMix * 0.45));
         }
       `,

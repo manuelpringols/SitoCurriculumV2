@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Planet }      from './Planet.js';
 import { NOISE_GLSL }  from '../shaders/noise.js';
-import { PLANET_VERT } from '../shaders/chunks.js';
+import { PLANET_VERT, PLANET_LIGHT } from '../shaders/chunks.js';
 
 export class Mars extends Planet {
   constructor(scene, options = {}) {
@@ -27,7 +27,7 @@ export class Mars extends Planet {
         uTexture:      { value: this.options?._tex ?? null },
       },
       vertexShader: PLANET_VERT,
-      fragmentShader: NOISE_GLSL + /* glsl */`
+      fragmentShader: NOISE_GLSL + PLANET_LIGHT + /* glsl */`
         uniform float     uTime;
         uniform vec3      uSunDirection;
         uniform sampler2D uTexture;
@@ -53,13 +53,8 @@ export class Mars extends Planet {
 
           /* Illuminazione */
           vec3  N        = normalize(vWorldNormal);
-          float lightDot = dot(N, uSunDirection);
-          float dayMix   = smoothstep(-0.15, 0.35, lightDot);
-          vec3 day   = surface * (0.18 + max(lightDot, 0.0) * 0.52);
-          vec3 night = surface * 0.04;
-          vec3 color = mix(night, day, dayMix);
-          float limb = pow(clamp(dot(N, vViewDir), 0.0, 1.0), 0.55);
-          color = mix(color * 0.55, color, limb);
+          vec3 color = lightPlanet(surface, surface * 0.05, N, normalize(vViewDir),
+            uSunDirection, vec3(1.0, 0.50, 0.32), 0.55, 0.55, 1.0);
           gl_FragColor = vec4(color, 1.0);
         }
       `,

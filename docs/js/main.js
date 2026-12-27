@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 import { DeviceManager } from './utils/DeviceManager.js';
+import { Touchpad } from './utils/Touchpad.js';
 import { Universe } from './scene/Universe.js';
 import { MilkyWay } from './scene/MilkyWay.js';
 import { Sun } from './planets/Sun.js';
@@ -128,7 +129,7 @@ class App {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.055;
-    this.controls.minDistance = this.device.isMobile ? 60 : 50;
+    this.controls.minDistance = 260;   // il sole ha raggio 200: non ci si entra dentro
     this.controls.maxDistance = this.device.isMobile ? 3200 : 3800;
     this.controls.autoRotate = true;
     this.controls.autoRotateSpeed = 0.15;
@@ -142,6 +143,7 @@ class App {
       ONE: THREE.TOUCH.ROTATE,
       TWO: THREE.TOUCH.DOLLY_ROTATE,
     };
+    this.touchpad = new Touchpad(this.controls, this.camera, this.renderer.domElement);
   }
 
   /* ══════════════════════════════ SCENA ═══════════════════════════════ */
@@ -997,6 +999,7 @@ class App {
       this._updateCursor();
     }
 
+    this.touchpad.update(delta);
     if (!this._zooming && !this._lockedPlanet) this.controls.update();
 
     this.postfx.render();

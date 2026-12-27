@@ -25,11 +25,43 @@ export const PLANET_VERT = /* glsl */`
   }
 `;
 
-/* ─── Vertex shader atmosfera (sfera leggermente più grande) ─── */
+/* ─── Luce solare condivisa da tutti i pianeti con atmosfera ───
+   surface: colore del suolo · night: colore del lato notte già pronto
+   atm: colore atmosfera · limbPow/limbMin: scurimento al bordo
+   sun: 1 = in piena luce, 0 = in ombra (anelli di Saturno)            */
+export const PLANET_LIGHT = /* glsl */`
+  vec3 lightPlanet(vec3 surface, vec3 night, vec3 N, vec3 V, vec3 L,
+                   vec3 atm, float limbPow, float limbMin, float sun) {
+    float ndl = dot(N, L);
+    float ndv = clamp(dot(N, V), 0.0, 1.0);
+
+    float dayMix = smoothstep(-0.14, 0.32, ndl) * sun;
+    /* Sole basso = luce calda, che schiarisce salendo verso mezzogiorno */
+    vec3  tint   = mix(vec3(1.0, 0.56, 0.30), vec3(1.0, 0.97, 0.91), smoothstep(-0.05, 0.42, ndl));
+    vec3  day    = surface * tint * (0.13 + max(ndl, 0.0) * 0.69);
+    vec3  color  = mix(night * vec3(0.85, 0.95, 1.20), day, dayMix);
+
+    color *= mix(limbMin, 1.0, pow(ndv, limbPow));
+
+    /* Velo d'atmosfera al bordo: solo dove arriva il sole, più forte in controluce */
+    float fres    = pow(1.0 - ndv, 3.5);
+    float forward = pow(max(dot(-V, L), 0.0), 5.0);
+    color += atm * fres * smoothstep(-0.35, 0.45, ndl) * (0.30 + forward * 1.1);
+
+    return color;
+  }
+`;
+
+/* ─── Vertex shader atmosfera (billboard centrato sul pianeta) ─── */
 export const ATMOSPHERE_VERT = /* glsl */`
+  uniform vec3 uSunDirection;
   varying vec2 vUv;
+  varying vec3 vSunView;
   void main() {
     vUv = uv;
+    /* Il billboard vive nello spazio camera: anche il sole va portato lì */
+    vSunView = (viewMatrix * vec4(uSunDirection, 0.0)).xyz;
+
     /* Billboard always-facing-camera, rispetta la scala del bodyGroup */
     vec3 right   = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
     vec3 up      = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
@@ -42,26 +74,30 @@ export const ATMOSPHERE_VERT = /* glsl */`
 
 export const ATMOSPHERE_FRAG = /* glsl */`
   uniform vec3  uColor;
-  uniform vec3  uSunDirection;
   uniform float uIntensity;
   uniform float uPlanetFrac;
   varying vec2  vUv;
+  varying vec3  vSunView;
   void main() {
     vec2  c = vUv - 0.5;
     float d = length(c) * 2.0;
     if (d > 1.0) discard;
 
-    /* Anello sfumato: zero al centro, peak al bordo pianeta, dissolve fuori */
-    float w     = 0.04;
-    float inner = smoothstep(uPlanetFrac - w, uPlanetFrac + 0.02, d);
-    float outer = 1.0 - smoothstep(uPlanetFrac + 0.02, uPlanetFrac + w * 0.85, d);
-    float rim   = inner * outer;
+    /* Massimo sul bordo del pianeta, poi si dissolve verso lo spazio */
+    float h    = max(d - uPlanetFrac, 0.0) / (1.0 - uPlanetFrac);
+    float glow = smoothstep(uPlanetFrac - 0.04, uPlanetFrac, d)
+               * exp(-h * 5.0) * (1.0 - smoothstep(0.6, 1.0, h));
 
-    /* Modulazione solare approssimata */
-    float sunDot = dot(normalize(c), normalize(uSunDirection.xy));
-    float sunMod = clamp(sunDot * 0.25 + 0.85, 0.0, 1.0);
+    /* Quanto sole riceve questo punto del bordo */
+    vec3  S       = normalize(vSunView);
+    float lit     = dot(c / max(length(c), 1e-4), S.xy);
+    float day     = smoothstep(-0.25, 0.75, lit);
+    float forward = pow(max(-S.z, 0.0), 3.0);      // sole dietro: anello acceso
+    float light   = 0.05 + day + forward * 0.8;
 
-    float alpha  = rim * uIntensity * sunMod * 0.65;
-    gl_FragColor = vec4(uColor * 0.55, alpha);
+    /* Tinta calda dove il giorno sfuma nella notte */
+    vec3 col = mix(vec3(1.0, 0.45, 0.18), uColor, smoothstep(0.05, 0.65, day + forward * 0.5));
+
+    gl_FragColor = vec4(col, glow * light * uIntensity * 0.75);
   }
 `;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Planet }      from './Planet.js';
 import { NOISE_GLSL }  from '../shaders/noise.js';
-import { PLANET_VERT } from '../shaders/chunks.js';
+import { PLANET_VERT, PLANET_LIGHT } from '../shaders/chunks.js';
 
 export class Neptune extends Planet {
   constructor(scene, options = {}) {
@@ -29,7 +29,7 @@ export class Neptune extends Planet {
         uTexture:      { value: this.options?._tex ?? null },
       },
       vertexShader: PLANET_VERT,
-      fragmentShader: NOISE_GLSL + /* glsl */`
+      fragmentShader: NOISE_GLSL + PLANET_LIGHT + /* glsl */`
         uniform float     uTime;
         uniform vec3      uSunDirection;
         uniform sampler2D uTexture;
@@ -111,16 +111,8 @@ export class Neptune extends Planet {
 
           /* ── Illuminazione ── */
           vec3  Nw       = normalize(vWorldNormal);
-          float lightDot = dot(Nw, uSunDirection);
-          float dayMix   = smoothstep(-0.20, 0.28, lightDot);
-
-          vec3 day   = surface * (0.22 + max(lightDot, 0.0) * 0.72);
-          vec3 night = surface * 0.04;
-          vec3 color = mix(night, day, dayMix);
-
-          /* Limb darkening — Nettuno ha un limb molto marcato */
-          float limb = pow(clamp(dot(Nw, vViewDir), 0.0, 1.0), 0.50);
-          color = mix(color * 0.45, color, limb);
+          vec3 color = lightPlanet(surface * 1.25, surface * 0.06, Nw, normalize(vViewDir),
+            uSunDirection, vec3(0.18, 0.48, 1.0), 0.50, 0.45, 1.0);
 
           gl_FragColor = vec4(color, 1.0);
         }

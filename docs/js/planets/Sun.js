@@ -100,6 +100,10 @@ export class Sun {
           float limb  = pow(NdotV, 0.55);
           col = mix(cRed * 0.38, col, limb);
 
+          /* Bordo incandescente, irregolare come il plasma sotto */
+          float rim = pow(1.0 - clamp(NdotV, 0.0, 1.0), 3.0);
+          col += vec3(0.85, 0.26, 0.03) * rim * (0.55 + plasma * 0.6);
+
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -117,15 +121,17 @@ export class Sun {
      * per rompere la simmetria circolare → raggi e plume irregolari.
      */
     const layers = [
-      { size: R * 6.5, color: 0xff5500, alpha: 0.50, falloff: 2.2, rayFreq: 5.0, rayAmt: 0.38, speed: 0.18 },
+      { size: R * 6.5, color: 0xff5500, alpha: 0.50, falloff: 2.2, rayFreq: 5.0, rayAmt: 1.10, speed: 0.18, noise: true },
       { size: R * 11.0, color: 0xcc2200, alpha: 0.28, falloff: 1.4, rayFreq: 8.0, rayAmt: 0.28, speed: 0.12 },
       { size: R * 18.0, color: 0x881100, alpha: 0.13, falloff: 0.85, rayFreq: 11.0, rayAmt: 0.20, speed: 0.07 },
       { size: R * 32.0, color: 0x440800, alpha: 0.07, falloff: 0.42, rayFreq: 4.0, rayAmt: 0.12, speed: 0.03 },
-      { size: R * 52.0, color: 0x220400, alpha: 0.03, falloff: 0.30, rayFreq: 3.0, rayAmt: 0.06, speed: 0.015 },
     ];
 
     const vert = /* glsl */`
-      varying vec2 vUv;
+      uniform float uSunR;      // raggio sole / mezzo lato del quad
+      uniform float uSunRadius;
+      varying vec2  vUv;
+      varying float vEdge;
       void main() {
         vUv = uv;
         /* Billboard: estrae assi camera dalla viewMatrix e ricostruisce
@@ -133,12 +139,15 @@ export class Sun {
         vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
         vec3 up    = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
         vec3 worldCenter = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        /* Da vicino la sagoma della sfera appare più larga del raggio reale */
+        float k = min(uSunRadius / distance(cameraPosition, worldCenter), 0.98);
+        vEdge = uSunR / sqrt(1.0 - k * k);
         vec3 worldPos    = worldCenter + right * position.x + up * position.y;
         gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
       }
     `;
 
-    const frag = /* glsl */`
+    const frag = NOISE_GLSL + /* glsl */`
       uniform vec3  uColor;
       uniform float uAlpha;
       uniform float uFalloff;
@@ -147,7 +156,8 @@ export class Sun {
       uniform float uTime;
       uniform float uSpeed;
 
-      varying vec2 vUv;
+      varying vec2  vUv;
+      varying float vEdge;
 
       void main() {
         vec2 c = vUv - 0.5;          // -0.5 … +0.5
@@ -159,13 +169,27 @@ export class Sun {
 
         /* ── Noise angolare: rompe il cerchio in raggi/plume ──
            Combina più frequenze per plume di diversa larghezza */
-        float angle = atan(c.y, c.x);
         float t = uTime * uSpeed;
+        float edge = 0.0;
 
+        #ifdef NOISE_RAYS
+        /* Raggi irregolari: noise campionato sul cerchio, quindi senza giunture */
+        vec2  dir = c / max(length(c), 1e-4);
+        float big  = snoise(vec3(dir * 1.8, t * 0.9)) * 0.5 + 0.5;
+        float fine = snoise(vec3(dir * 6.5, d * 1.6 - t * 1.6)) * 0.5 + 0.5;
+        float angNoise = big * big * (0.45 + fine * 0.9);
+
+        /* Cromosfera: filo di luce che sfuma appena fuori dal disco */
+        float out01 = max(d - vEdge, 0.0);
+        edge = (exp(-out01 * 26.0) * 0.55 + exp(-out01 * 9.0) * 0.30 * big)
+             * (0.55 + fine * 0.6);
+        #else
+        float angle = atan(c.y, c.x);
         float ang1 = sin(angle * uRayFreq        + t * 1.3) * 0.5 + 0.5;
         float ang2 = sin(angle * uRayFreq * 1.7  - t * 0.9) * 0.5 + 0.5;
         float ang3 = sin(angle * uRayFreq * 0.6  + t * 0.5) * 0.5 + 0.5;
         float angNoise = ang1 * ang2 * ang3;
+        #endif
 
         /* I raggi si accentuano nella zona media (non al centro né al bordo) */
         float rayMask = smoothstep(0.05, 0.35, d) * smoothstep(1.0, 0.4, d);
@@ -177,17 +201,20 @@ export class Sun {
         float glow = (base + rays * base) * pulse * uAlpha;
         glow = max(glow, 0.0);
 
-        gl_FragColor = vec4(uColor * glow, glow);
+        gl_FragColor = vec4(uColor * glow + vec3(1.0, 0.42, 0.10) * edge * pulse, glow + edge);
       }
     `;
 
     this.coronaMats = [];
     this.coronaMeshes = [];
 
-    layers.forEach(({ size, color, alpha, falloff, rayFreq, rayAmt, speed }) => {
+    layers.forEach(({ size, color, alpha, falloff, rayFreq, rayAmt, speed, noise }) => {
       const geo = new THREE.PlaneGeometry(size, size);
       const mat = new THREE.ShaderMaterial({
+        defines: noise ? { NOISE_RAYS: '' } : {},
         uniforms: {
+          uSunR: { value: R * 2 / size },
+          uSunRadius: { value: R },
           uColor: { value: new THREE.Color(color) },
           uAlpha: { value: alpha },
           uFalloff: { value: falloff },

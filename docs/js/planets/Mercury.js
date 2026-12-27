@@ -48,8 +48,8 @@ export class Mercury extends Planet {
           vec3 day   = surface * (0.15 + max(lightDot, 0.0) * 0.70);
           vec3 night = surface * 0.015;
           vec3 color = mix(night, day, dayMix);
-          float terminator = exp(-pow(lightDot*8.0,2.0))*0.35;
-          color += vec3(1.0,0.5,0.2)*terminator;
+          float terminator = exp(-pow(lightDot*11.0,2.0))*0.45;
+          color += surface*vec3(1.0,0.5,0.2)*terminator;   // sul suolo, non dipinto sopra
           gl_FragColor = vec4(color, 1.0);
         }
       `,
