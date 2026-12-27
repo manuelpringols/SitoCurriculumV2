@@ -5,15 +5,12 @@ import { ORDER_LENS } from '../scene/layers.js';
 /**
  * Singularity — buco nero con lensing gravitazionale.
  *
- * 1. Event horizon  — sfera nera pura
- * 2. Lensing glow   — Einstein ring + spirale di infall + onde contrattili
- *                     (tutto mascherato: il centro rimane SEMPRE nero)
- * 3. Photon ring    — toro sottile equatoriale
- * 4. Accretion disk — plasma Kepleriano animato
- * 5. Outer halo     — alone viola con onde gravitazionali
- * 6. Spacetime lens — piega la luce di ciò che sta dietro (stelle, nebulose)
+ * 1. Black hole      — ombra, disco di accrescimento e anello di fotoni,
+ *                      ottenuti seguendo la luce nello spazio curvo
+ * 2. Outer halo      — alone viola con onde gravitazionali
+ * 3. Spacetime lens  — piega la luce di ciò che sta dietro (stelle, nebulose)
  */
-
+const DISK_TILT = Math.PI * 0.28;
 
 export class Singularity {
     constructor(scene, opts = {}) {
@@ -33,25 +30,14 @@ export class Singularity {
         const pos = opts.fixedPosition ?? new THREE.Vector3(3400, 650, -2600);
         this.bodyGroup.position.copy(pos);
 
-        this._buildEventHorizon();
-        this._buildLensingGlow();
-        this._buildPhotonRing();
-        this._buildAccretionDisk();
         this._buildOuterHalo();
+        this._buildBlackHole();
         this._buildSpacetimeLens();
         this._buildHitbox();
 
         this.mesh = this._hitboxMesh; 
         this.mesh.userData.sectionKey = this.sectionKey;
         this.mesh.userData.planetRef = this;
-    }
-
-    /* ── 1. Event horizon ── */
-    _buildEventHorizon() {
-        const geo = new THREE.SphereGeometry(this.radius, 64, 64);
-        const mat = new THREE.MeshBasicMaterial({ color: 0x000000 });
-        this._horizonMesh = new THREE.Mesh(geo, mat);
-        this.bodyGroup.add(this._horizonMesh);
     }
 
     _buildHitbox() {
@@ -65,197 +51,177 @@ export class Singularity {
         this.bodyGroup.add(this._hitboxMesh);
     }
 
-    /* ── 2. Lensing glow ── */
-    _buildLensingGlow() {
-        const geo = new THREE.SphereGeometry(this.radius * 1.55, 64, 64); const mat = new THREE.ShaderMaterial({
-            uniforms: { uTime: { value: 0 } },
-            vertexShader: /* glsl */`
-        varying vec3 vNormal;
-        varying vec3 vViewDir;
-        void main() {
-          vNormal  = normalize(normalMatrix * normal);
-          vec4 mv  = modelViewMatrix * vec4(position, 1.0);
-          vViewDir = normalize(-mv.xyz);
-          gl_Position = projectionMatrix * mv;
-        }
-      `,
-            fragmentShader: /* glsl */`
-        uniform float uTime;
-        varying vec3  vNormal;
-        varying vec3  vViewDir;
-
-        void main() {
-          float ndv = max(0.0, dot(vNormal, vViewDir));
-          float t   = 1.0 - ndv;  /* 0 al centro, 1 al bordo */
-
-          /* ── Maschera centrale: NIENTE colore per t < 0.28 ──
-             Garantisce che il centro (event horizon) resti nero.        */
-          float centerMask = smoothstep(0.0, 0.28, t);
-
-          /* Anello Einstein — presente solo al bordo (pow alta) */
-          float ring = pow(t, 5.5);
-
-          /* Gradiente morbido — azzerato verso il centro */
-          float soft = pow(t, 1.8) * 0.55 * centerMask;
-
-          /* Spirale di infall — appare SOLO oltre t=0.28 */
-          float az     = vNormal.x * cos(uTime * 0.28) - vNormal.z * sin(uTime * 0.28);
-          float spiral = sin(az * 10.0 + t * 14.0 - uTime * 2.4) * 0.5 + 0.5;
-          spiral      *= smoothstep(0.28, 0.55, t);
-
-          /* Onde radiali contrattili — solo zona anulare esterna */
-          float ripple = sin(t * 24.0 - uTime * 1.8) * 0.5 + 0.5;
-          ripple      *= smoothstep(0.28, 0.55, t) * smoothstep(1.0, 0.62, t);
-
-          float pulse = 0.82 + 0.18 * sin(uTime * 0.60);
-
-          /* Colori */
-          vec3 colBase    = mix(vec3(1.0, 0.60, 0.10),
-                                vec3(0.95, 0.90, 1.00), ring);
-          vec3 colDistort = vec3(0.45, 0.15, 1.0);
-          vec3 col = colBase
-                   + colDistort            * spiral * soft * 0.28
-                   + vec3(0.9, 0.55, 0.15) * ripple        * 0.14;
-          col *= pulse;
-
-          float alpha = (ring
-                       + soft
-                       + spiral * soft * 0.32
-                       + ripple        * 0.13) * pulse;
-          gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
-        }
-      `,
-            transparent: true,
-            depthWrite: false,
-            blending: THREE.AdditiveBlending,
-            side: THREE.FrontSide,
-        });
-        this._shaderMats.push(mat);
-        this.bodyGroup.add(new THREE.Mesh(geo, mat));
-    }
-
-    /* ── 3. Photon ring ── */
-    _buildPhotonRing() {
-        const geo = new THREE.TorusGeometry(
-            this.radius * 1.58,
-            this.radius * 0.09,
-            24, 160
-        );
-        const mat = new THREE.ShaderMaterial({
-            uniforms: { uTime: { value: 0 } },
-            vertexShader: /* glsl */`
-        varying vec3 vNorm;
-        varying vec3 vViewDir;
-        void main() {
-          vNorm    = normalize(normalMatrix * normal);
-          vec4 mv  = modelViewMatrix * vec4(position, 1.0);
-          vViewDir = normalize(-mv.xyz);
-          gl_Position = projectionMatrix * mv;
-        }
-      `,
-            fragmentShader: /* glsl */`
-        uniform float uTime;
-        varying vec3  vNorm;
-        varying vec3  vViewDir;
-        void main() {
-          float ndv   = max(0.0, dot(vNorm, vViewDir));
-          float pulse = 0.78 + 0.22 * sin(uTime * 0.80 + 1.2);
-          vec3  col   = mix(vec3(1.00, 0.85, 0.55),
-                            vec3(1.00, 0.98, 0.92),
-                            pow(1.0 - ndv, 2.0)) * pulse;
-          float alpha = (0.70 + 0.30 * pow(1.0 - ndv, 3.0)) * pulse;
-          gl_FragColor = vec4(col, alpha);
-        }
-      `,
-            transparent: true,
-            depthWrite: false,
-            blending: THREE.AdditiveBlending,
-        });
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.rotation.x = Math.PI * 0.28;
-        this._shaderMats.push(mat);
-        this._photonRing = mesh;
-        this.bodyGroup.add(mesh);
-    }
-
-    /* ── 4. Accretion disk ── */
-    _buildAccretionDisk() {
-        const R = this.radius;
-        const iR = R * 2.2;
-        const oR = R * 6.8;
-
-        const geo = new THREE.RingGeometry(iR, oR, 128, 14);
+    /* ── 1. Black hole ──
+       Per ogni pixel si segue il raggio di luce all'indietro, dalla camera verso
+       il buco nero, curvandolo con la geodetica di Schwarzschild:
+           a = -1.5 · rs · h² · x / r⁵
+       Se cade sotto l'orizzonte il pixel è nero; ogni volta che attraversa il
+       piano del disco ne raccoglie la luce. Così il retro del disco appare
+       piegato sopra e sotto l'ombra. Unità di misura: il raggio (this.radius). */
+    _buildBlackHole() {
         const mat = new THREE.ShaderMaterial({
             uniforms: {
                 uTime: { value: 0 },
-                uInnerR: { value: iR },
-                uOuterR: { value: oR },
+                uRadius: { value: this.radius },
+                /* Assi del disco nel mondo: due sul piano, il terzo è la normale */
+                uDiskX: { value: new THREE.Vector3(1, 0, 0) },
+                uDiskY: { value: new THREE.Vector3(0, 1, 0) },
+                uDiskN: { value: new THREE.Vector3(0, 0, 1) },
             },
             vertexShader: /* glsl */`
-        varying vec3 vPos;
+        uniform float uRadius;
+        varying vec3  vRay;
+        varying vec3  vEye;
+        #define BOUND 7.4
         void main() {
-          vPos        = position;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          vec3  center = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          vec3  right  = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+          vec3  up     = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+          float dist   = distance(cameraPosition, center) / uRadius;
+
+          /* Quad grande quanto la sagoma della sfera che contiene tutto */
+          float k    = min(BOUND / dist, 0.94);
+          float half_ = min(BOUND / sqrt(1.0 - k * k), dist * 3.0);
+          vec3  wp   = center + (right * position.x + up * position.y) * half_ * uRadius;
+
+          vRay = wp - cameraPosition;
+          vEye = (cameraPosition - center) / uRadius;
+          gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
         }
       `,
             fragmentShader: /* glsl */`
         uniform float uTime;
-        uniform float uInnerR;
-        uniform float uOuterR;
-        varying vec3  vPos;
+        uniform vec3  uDiskX, uDiskY, uDiskN;
+        varying vec3  vRay;
+        varying vec3  vEye;
+
+        #define BOUND  7.4
+        #define RS     0.60          // raggio dell'orizzonte
+        #define B_CRIT (2.598 * RS)  // sotto questo parametro d'impatto la luce cade
+        #define DISK_IN  1.95
+        #define DISK_OUT 6.8
+        #define STEPS  64
+
+        /* Filamenti di plasma trascinati dalla rotazione */
+        float plasma(vec2 q, float r, float v, float t) {
+          float ang = mix(2.6, 0.45, sqrt(v)) * t;
+          float c = cos(ang), s = sin(ang);
+          vec2  d = vec2(q.x * c - q.y * s, q.x * s + q.y * c) / r;
+          float a = sin(d.x * 7.0 + v * 26.0 + sin(d.y * 5.0) * 1.4) * 0.5 + 0.5;
+          float b = sin(d.y * 11.0 - v * 47.0 + a * 2.2)             * 0.5 + 0.5;
+          float f = sin((d.x + d.y) * 6.0 + v * 92.0 + b * 1.5)      * 0.5 + 0.5;
+          /* Solchi concentrici sottili, come nei vecchi anelli: danno nitidezza da vicino */
+          float g = sin(v * 210.0 + a * 3.0) * sin(v * 133.0 - b * 2.0) * 0.5 + 0.5;
+          return a * 0.34 + b * 0.28 + f * 0.18 + g * 0.20;
+        }
+
+        /* Colore (rgb) e opacità (a) del disco nel punto p, visto lungo dir */
+        vec4 disk(vec3 p, vec3 dir) {
+          float r = length(p);
+          float v = (r - DISK_IN) / (DISK_OUT - DISK_IN);
+          if (v <= 0.0 || v >= 1.0) return vec4(0.0);
+          vec2 q = vec2(dot(p, uDiskX), dot(p, uDiskY));
+
+          /* Due copie sfasate che si danno il cambio: la rotazione è continua ma
+             i filamenti non si avvolgono all'infinito fino a diventare rumore */
+          const float T = 9.0;
+          float t1 = mod(uTime, T), t2 = mod(uTime + T * 0.5, T);
+          float w  = abs(t1 / T - 0.5) * 2.0;
+          float pl = mix(plasma(q, r, v, t1 - T * 0.5), plasma(q, r, v, t2 - T * 0.5), w);
+
+          vec3 col = mix(vec3(1.00, 0.90, 0.72), vec3(1.00, 0.50, 0.12), smoothstep(0.00, 0.28, v));
+          col = mix(col, vec3(0.62, 0.12, 0.02), smoothstep(0.24, 0.66, v));
+          col = mix(col, vec3(0.16, 0.02, 0.01), smoothstep(0.60, 1.00, v));
+          col *= 0.12 + pl * pl * 1.75;
+
+          /* Doppler: il lato che ruota verso di noi è più luminoso */
+          vec3  vel  = cross(uDiskN, p / r) * -0.30 / sqrt(r / DISK_IN);
+          float beam = 1.0 / (1.0 + dot(vel, dir));
+          col *= beam * beam * beam;
+
+          /* Redshift: vicino all'orizzonte la luce fatica a uscire */
+          col *= sqrt(max(1.0 - RS / r, 0.0)) * 1.15;
+
+          float a = smoothstep(0.0, 0.07, v) * smoothstep(1.0, 0.55, v);
+          return vec4(col, a * (0.62 + pl * 0.36));
+        }
 
         void main() {
-          float r = length(vPos.xy);
-          float v = clamp((r - uInnerR) / (uOuterR - uInnerR), 0.0, 1.0);
+          vec3  dir = normalize(vRay);
+          vec3  pos = vEye;
+          float toward = dot(pos, dir);
 
-          /* Rotazione Kepleriana (no atan) */
-          float speed = mix(2.8, 0.28, v);
-          float ang   = speed * uTime;
-          float cosA  = cos(ang), sinA = sin(ang);
-          vec2 rot = vec2(
-            vPos.x * cosA - vPos.y * sinA,
-            vPos.x * sinA + vPos.y * cosA
-          );
+          /* Fuori dalla sfera utile si salta direttamente al suo bordo */
+          float r0 = length(pos);
+          if (r0 > BOUND) {
+            float disc = toward * toward - r0 * r0 + BOUND * BOUND;
+            if (disc < 0.0 || toward > 0.0) discard;
+            pos += dir * (-toward - sqrt(disc));
+          }
 
-          /* Plasma */
-          float sc = 0.20 / max(r, 1.0);
-          float p1 = sin(rot.x * sc * 65.0 + v * 14.0)       * 0.5 + 0.5;
-          float p2 = sin(rot.y * sc * 90.0 - v *  9.0 + 1.7) * 0.5 + 0.5;
-          float p3 = sin((rot.x + rot.y) * sc * 42.0 + 3.1)  * 0.5 + 0.5;
-          float plasma = p1 * 0.50 + p2 * 0.32 + p3 * 0.18;
+          float h2 = dot(cross(pos, dir), cross(pos, dir));
+          float rS = length(pos);
+          float b  = sqrt(h2 / max(1.0 - RS * h2 / (rS * rS * rS), 1e-3));   // parametro d'impatto
 
-          vec3 c0 = vec3(1.00, 0.97, 0.86);
-          vec3 c1 = vec3(1.00, 0.52, 0.08);
-          vec3 c2 = vec3(0.55, 0.05, 0.01);
-          vec3 c3 = vec3(0.12, 0.01, 0.00);
+          vec3  vel = dir;
+          vec4  acc = vec4(0.0);              // luce raccolta, premoltiplicata
+          float side = dot(pos, uDiskN);
+          int   hits = 0;
 
-          vec3 col = mix(c0, c1, smoothstep(0.00, 0.26, v));
-               col = mix(col, c2, smoothstep(0.24, 0.62, v));
-               col = mix(col, c3, smoothstep(0.58, 1.00, v));
-               col *= 0.50 + plasma * 0.90;
-          col      *= 1.0 + normalize(vPos.xy).x * 0.60;
+          for (int i = 0; i < STEPS; i++) {
+            float r  = length(pos);
+            if (r < RS || acc.a > 0.985) break;
+            if (r > BOUND * 1.01 && dot(pos, vel) > 0.0) break;
 
-          float alpha = smoothstep(0.0, 0.10, v) * smoothstep(1.0, 0.70, v);
-          alpha      *= 0.94 + plasma * 0.06;
+            float dt   = clamp((r - RS * 0.6) * 0.20, 0.035, 0.95);
+            vec3  prev = pos;
+            float r2   = r * r;
+            vel += -1.5 * RS * h2 * pos / (r2 * r2 * r) * dt;
+            pos += vel * dt;
 
-          gl_FragColor = vec4(col, alpha);
+            float now = dot(pos, uDiskN);
+            if (now * side < 0.0) {
+              vec4 d = disk(mix(prev, pos, side / (side - now)), normalize(vel));
+              /* La seconda immagine si comprime a ridosso dell'ombra: lì sfuma */
+              if (hits == 1) d.a *= smoothstep(B_CRIT + 0.01, B_CRIT + 0.10, b);
+              acc.rgb += (1.0 - acc.a) * d.a * d.rgb;
+              acc.a   += (1.0 - acc.a) * d.a;
+              /* Dalla terza immagine in poi il disco è più sottile di un pixel
+                 (puntini seghettati): lì basta l'anello di fotoni qui sotto */
+              if (++hits == 2) break;
+            }
+            side = now;
+          }
+
+          /* Ombra: bordo calcolato, quindi netto e senza scalettature */
+          float px     = max(fwidth(b), 1e-4);
+          float inward = step(toward, 0.0);
+          float shadow = (1.0 - smoothstep(B_CRIT - px, B_CRIT + px, b)) * inward;
+
+          /* Anello di fotoni: luce che ha girato attorno al buco prima di uscire */
+          float e    = max(b - B_CRIT, 0.0);
+          float ring = (exp(-e * 42.0) * 0.95 + exp(-e * 9.0) * 0.16) * (1.0 - shadow) * inward;
+          acc.rgb += (1.0 - acc.a) * vec3(1.0, 0.80, 0.55) * ring;
+
+          /* Da vicino il disco riempie lo schermo: meno luce, o il bloom sbianca il nero */
+          float expo = mix(0.40, 0.95, smoothstep(6.0, 60.0, r0));
+          gl_FragColor = vec4(acc.rgb * expo, max(acc.a, shadow));
         }
       `,
             transparent: true,
+            premultipliedAlpha: true,
             depthWrite: false,
-            blending: THREE.AdditiveBlending,
-            side: THREE.DoubleSide,
         });
-
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.rotation.x = Math.PI * 0.28;
-        this._diskMat = mat;
-        this._diskMesh = mesh;
         this._shaderMats.push(mat);
+        this._holeMat = mat;
+
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+        mesh.frustumCulled = false;          // la dimensione la decide il vertex shader
+        mesh.renderOrder = 1;                // sopra l'alone, così l'ombra resta nera
         this.bodyGroup.add(mesh);
     }
 
-    /* ── 5. Outer halo ── */
+    /* ── 2. Outer halo ── */
     _buildOuterHalo() {
         const geo = new THREE.SphereGeometry(this.radius * 5.5, 32, 32);
         const mat = new THREE.ShaderMaterial({
@@ -280,11 +246,13 @@ export class Singularity {
           float t     = 1.0 - ndv;
           float pulse = 0.85 + 0.15 * sin(uTime * 0.40);
 
-          float halo = pow(t, 1.4) * 0.22;
+          /* Sfuma anche verso il bordo: un alone, non una palla di vetro */
+          float rim  = smoothstep(0.0, 0.75, ndv);
+          float halo = pow(t, 1.4) * 0.22 * rim;
 
           /* Onde gravitazionali che si propagano verso l'esterno */
           float wave = sin(pow(t, 0.55) * 9.0 - uTime * 0.85) * 0.5 + 0.5;
-          wave      *= pow(t, 1.2) * 0.10;
+          wave      *= pow(t, 1.2) * 0.14 * rim;
 
           vec3 col = vec3(0.18, 0.0, 0.55) * pulse
                    + vec3(0.10, 0.0, 0.35) * wave;
@@ -300,7 +268,7 @@ export class Singularity {
         this.bodyGroup.add(new THREE.Mesh(geo, mat));
     }
 
-    /* ── 6. Spacetime lens ──
+    /* ── 3. Spacetime lens ──
        Un disco rivolto alla camera ridisegna il cielo già renderizzato,
        spostando ogni punto secondo l'equazione della lente gravitazionale:
            sorgente = r - rE² / r        (rE = raggio dell'anello di Einstein)
@@ -455,6 +423,15 @@ export class Singularity {
 
     update(time, _delta) {
         this.bodyGroup.rotation.y = time * this.rotSpeed;
+
+        /* Assi del disco: inclinato, poi trascinato dalla rotazione del gruppo */
+        const { uDiskX, uDiskY, uDiskN } = this._holeMat.uniforms;
+        this._diskMatrix ??= new THREE.Matrix4();
+        this._diskEuler ??= new THREE.Euler(DISK_TILT, 0, 0, 'YXZ');
+        this._diskEuler.y = this.bodyGroup.rotation.y;
+        this._diskMatrix.makeRotationFromEuler(this._diskEuler)
+            .extractBasis(uDiskX.value, uDiskY.value, uDiskN.value);
+
         this._shaderMats.forEach(m => { m.uniforms.uTime.value = time; });
     }
 }
