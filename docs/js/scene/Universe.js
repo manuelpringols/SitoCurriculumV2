@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ORDER_SKY } from './layers.js';
 
 /**
  * Universe — sfondo cosmico.
@@ -162,12 +163,13 @@ export class Universe {
     gl_FragColor = vec4(vColor, a);
   }
 `,
-      transparent: true,
+      transparent: false,   // vedi layers.js
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
 
     this.stars = new THREE.Points(geo, mat);
+    this.stars.renderOrder = ORDER_SKY;
     this.starsMat = mat;
     this.scene.add(this.stars);
   }
@@ -244,7 +246,7 @@ export class Universe {
             gl_FragColor = vec4(uColor, gauss * vA);
           }
         `,
-        transparent: true,
+        transparent: false,   // vedi layers.js
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
@@ -252,7 +254,7 @@ export class Universe {
       this.nebulaGroup.add(new THREE.Points(geo, mat));
     });
 
-    this.nebulaGroup.renderOrder = -1;
+    this.nebulaGroup.renderOrder = ORDER_SKY;
     this.scene.add(this.nebulaGroup);
   }
 
@@ -280,7 +282,7 @@ export class Universe {
         const mat = new THREE.SpriteMaterial({
           map: tex,
           blending: THREE.AdditiveBlending,
-          transparent: true,
+          transparent: false,   // vedi layers.js
           depthWrite: false,
           fog: false,
           opacity: oMin + Math.random() * (oMax - oMin),
@@ -288,6 +290,7 @@ export class Universe {
         });
 
         const sprite = new THREE.Sprite(mat);
+        sprite.renderOrder = ORDER_SKY;
         sprite.position.set(
           r * Math.sin(phi) * Math.cos(theta),
           r * Math.sin(phi) * Math.sin(theta),

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ORDER_SKY } from './layers.js';
 
 /**
  * MilkyWay — disco galattico a 3 bracci spirali.
@@ -109,12 +110,13 @@ export class MilkyWay {
         }
       `,
 
-      transparent: true,
+      transparent: false,   // vedi layers.js
       depthWrite:  false,
       blending:    THREE.AdditiveBlending,
     });
 
     this.points = new THREE.Points(geo, this.mat);
+    this.points.renderOrder = ORDER_SKY;
     this.points.rotation.x = Math.PI * 0.30;
     this.points.rotation.z = Math.PI * 0.18;
     this.points.position.y = -80;
