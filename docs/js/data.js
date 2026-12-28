@@ -4,7 +4,7 @@
 
 export const ME = {
   nome: 'Manuel Cerqua',
-  titolo: 'Junior Software Developer',
+  titolo: 'Sviluppatore Software Junior',
   email: 'manuelpringols@gmail.com',
   linkedin: 'https://www.linkedin.com/in/manuelpringols',
   website: 'https://manuelpringols.info',
@@ -83,7 +83,7 @@ in consulenza, con un occhio sempre puntato verso la cybersecurity.`,
       },
       {
         titolo: 'eJPT — in preparazione',
-        istituto: 'eLearnSecurity / INE',
+        istituto: 'INE Security',
         luogo: '',
         periodo: 'obiettivo prossimo',
       },

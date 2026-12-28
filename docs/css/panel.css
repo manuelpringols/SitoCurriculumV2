@@ -83,7 +83,7 @@
 
 /* ─── Tab bar ─── */
 #panel-tabs {
-  display: grid; grid-template-columns: 1fr 1fr 1fr;
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
   border-bottom: 1px solid rgba(0,245,255,0.13);
   flex-shrink: 0;
 }
