@@ -5,6 +5,8 @@ import { DeviceManager } from './utils/DeviceManager.js';
 import { Navigation } from './utils/Navigation.js';
 import { Universe } from './scene/Universe.js';
 import { MilkyWay } from './scene/MilkyWay.js';
+import { HyperSpace } from './scene/HyperSpace.js';
+import { CosmicVeil } from './scene/CosmicVeil.js';
 import { Sun } from './planets/Sun.js';
 import { Earth } from './planets/Earth.js';
 import { Mars } from './planets/Mars.js';
@@ -70,6 +72,8 @@ class App {
       /* Stesso render target usato da PostFX: gli shader dipendono da questo */
       this.renderer.setRenderTarget(this.postfx.composer.readBuffer);
       const compiled = this.renderer.compileAsync(this.scene, this.camera);
+      this.renderer.setRenderTarget(this.hyperSpace.target);
+      const compiledSky = this.renderer.compileAsync(this.hyperSpace.traceScene, this.hyperSpace.traceCamera);
       this.renderer.setRenderTarget(null);
 
       const textures = new Set();
@@ -79,7 +83,7 @@ class App {
         });
       });
 
-      await Promise.all([compiled, this._texturesLoaded]);
+      await Promise.all([compiled, compiledSky, this._texturesLoaded]);
 
       for (const tex of textures) {
         if (!tex.image?.width) continue;
@@ -169,6 +173,9 @@ class App {
       THREE.DefaultLoadingManager.onLoad = resolve;
     });
     this.scene = new THREE.Scene();
+    this.cosmicVeil = new CosmicVeil(this.scene, this.device);
+    this.cosmicVeil.bake(this.renderer);
+    this.hyperSpace = new HyperSpace(this.scene, this.device);
     this.universe = new Universe(this.scene, this.device);
     this.milkyWay = new MilkyWay(this.scene, this.device);
     this.sun = new Sun(this.scene);
@@ -1032,6 +1039,8 @@ class App {
     const delta = Math.min(this._clock.getDelta(), 0.05);
     const time = this._clock.elapsedTime;
 
+    this.cosmicVeil.update(time);
+    this.hyperSpace.update(time);
     this.universe.update(time);
     this.milkyWay.update(time);
     this.sun.update(time);
