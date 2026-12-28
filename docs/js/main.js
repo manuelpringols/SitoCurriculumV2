@@ -182,7 +182,7 @@ class App {
    * tiene più lontani sullo schermo dalla vista iniziale.
    */
   _spawnPlanets() {
-    const ORBIT_SPEED = 0.07;            // un giro completo in circa due minuti e mezzo
+    const ORBIT_SPEED = 0.175;           // un giro completo al minuto: il moto deve vedersi
     const SLOT = Math.PI / 3;
 
     const defs = [
