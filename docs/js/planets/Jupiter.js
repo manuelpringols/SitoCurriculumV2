@@ -41,25 +41,15 @@ export class Jupiter extends Planet {
         void main() {
           vec3 surface = texture2D(uTexture, vUv).rgb;
 
-          /* Grande Macchia Rossa animata sovrapposta */
-          vec3  N2  = normalize(vLocalPosition);
-          float lat = N2.y;
-          float lon = atan(N2.z, N2.x);
-          float spotLon  = uTime * 0.03;
-          vec2  spotDelta = vec2(
-            sin(lon - spotLon) * cos(-0.30 - lat * 0.5) * 1.4,
-            (lat + 0.30) * 2.2
-          );
-          float spotDist = length(spotDelta);
-          float spotMask = smoothstep(0.42, 0.08, spotDist);
-          float swirl    = sin(spotDist * 18.0 - uTime * 0.4) * 0.5 + 0.5;
-          vec3 spotCol   = mix(vec3(0.55, 0.20, 0.10), vec3(0.85, 0.30, 0.18), swirl);
-          surface = mix(surface, spotCol, spotMask * 0.85);
+          vec3 n = normalize(vLocalPosition);
 
-          /* Turbolenza bande sottile */
-          vec3 tc    = vec3(N2.x * 5.0, lat * 12.0, N2.z * 5.0) + vec3(uTime * 0.04);
-          float turb = fbm(tc) * 0.08;
-          surface    = clamp(surface + turb * vec3(0.1, 0.06, 0.02), 0.0, 1.0);
+          /* Le correnti increspano la texture: la Grande Macchia è già la sua */
+          float flow = snoise(vec3(n.x * 5.0, n.y * 14.0, n.z * 5.0) + uTime * 0.02);
+          surface = mix(surface, texture2D(uTexture, vUv + vec2(flow * 0.0022, 0.0)).rgb, 0.6);
+
+          /* Più stacco tra le fasce, senza bruciare quelle bianche */
+          surface = pow(surface, vec3(1.22, 1.28, 1.34)) * 0.94;
+          surface *= 1.0 + fbm(vec3(n.x * 4.0, n.y * 34.0 + flow, n.z * 4.0)) * 0.10;
 
           /* Illuminazione */
           vec3  Nw       = normalize(vWorldNormal);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Planet }      from './Planet.js';
 import { NOISE_GLSL }  from '../shaders/noise.js';
-import { PLANET_VERT } from '../shaders/chunks.js';
+import { PLANET_VERT, PLANET_RELIEF } from '../shaders/chunks.js';
 
 export class Mercury extends Planet {
   constructor(scene, options = {}) {
@@ -24,7 +24,7 @@ export class Mercury extends Planet {
         uTexture:      { value: this.options?._tex ?? null },
       },
       vertexShader: PLANET_VERT,
-      fragmentShader: NOISE_GLSL + /* glsl */`
+      fragmentShader: NOISE_GLSL + PLANET_RELIEF + /* glsl */`
         uniform float     uTime;
         uniform vec3      uSunDirection;
         uniform sampler2D uTexture;
@@ -41,15 +41,14 @@ export class Mercury extends Planet {
           float impacts = smoothstep(0.93, 1.0, snoise(p * 12.0));
           surface = mix(surface, vec3(0.95,0.92,0.85), impacts*0.4);
 
-          /* Terminator netto (no atmosphere) */
-          vec3  N        = normalize(vWorldNormal);
-          float lightDot = dot(N, uSunDirection);
-          float dayMix   = smoothstep(-0.04, 0.04, lightDot);
-          vec3 day   = surface * (0.15 + max(lightDot, 0.0) * 0.70);
-          vec3 night = surface * 0.015;
-          vec3 color = mix(night, day, dayMix);
-          float terminator = exp(-pow(lightDot*11.0,2.0))*0.45;
-          color += surface*vec3(1.0,0.5,0.2)*terminator;   // sul suolo, non dipinto sopra
+          /* Senza aria: confine netto tra giorno e notte, e crateri che si
+             accendono e fanno ombra dove il sole è radente */
+          vec3  smoothN  = normalize(vWorldNormal);
+          vec3  N        = reliefNormal(uTexture, vUv, smoothN, 2.6);
+          float horizon  = smoothstep(-0.03, 0.10, dot(smoothN, uSunDirection));
+          float lightDot = max(dot(N, uSunDirection), 0.0);
+          surface = pow(surface, vec3(1.18)) * vec3(1.12, 1.03, 0.92);
+          vec3 color = surface * (0.012 + horizon * (0.05 + lightDot * 0.95));
           gl_FragColor = vec4(color, 1.0);
         }
       `,

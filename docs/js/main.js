@@ -83,6 +83,9 @@ class App {
 
       for (const tex of textures) {
         if (!tex.image?.width) continue;
+        /* Texture nitide anche verso il bordo del pianeta, dove si vedono di taglio */
+        if (!tex.isFramebufferTexture)
+          tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
         this.renderer.initTexture(tex);
         await new Promise(r => setTimeout(r));   // una per volta: niente blocco unico
       }

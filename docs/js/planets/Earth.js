@@ -117,20 +117,27 @@ export class Earth extends Planet {
         varying vec3 vLocalPosition;
 
         void main() {
-          vec3 p = normalize(vLocalPosition) * 3.2;
-          p += vec3(uTime * 0.015, 0.0, uTime * 0.008);
-          float c = fbm(p);
-          c += fbm(p * 2.7) * 0.4;
-          c = smoothstep(0.40, 0.76, c);
-          float lat = abs(normalize(vLocalPosition).y);
-          c *= 1.0 - smoothstep(0.85, 1.0, lat) * 0.7;
+          /* Perturbazioni: il rumore viene arrotolato su se stesso, così nascono
+             fronti e vortici invece di puntini */
+          vec3  n = normalize(vLocalPosition);
+          vec3  t = vec3(uTime * 0.006, 0.0, uTime * 0.004);
+          vec3  p = vec3(n.x, n.y * 1.5, n.z) * 1.9 + t;
+          vec3  q = vec3(snoise(p + 1.7), snoise(p + vec3(8.3, 2.8, 4.1)), snoise(p + vec3(3.1, 9.4, 6.2)));
+          vec3  w = p + q * 0.34;
+          float c = fbm(w * 1.5) + fbm(w * 5.0) * 0.45;
+
+          /* Più nuvole all'equatore e alle medie latitudini, sereno sui tropici */
+          float lat = abs(n.y);
+          float belt = exp(-pow((lat - 0.08) * 7.0, 2.0)) * 0.10 + smoothstep(0.42, 0.78, lat) * 0.20;
+          c = smoothstep(0.08, 0.85, c + belt - 0.06);
+          c *= 1.0 - smoothstep(0.88, 1.0, lat) * 0.6;
           vec3 N = normalize(vWorldNormal);
           float dayMix = smoothstep(-0.15, 0.3, dot(N, uSunDirection));
           /* Nuvole arrossate dal tramonto lungo il terminatore */
           float band = (dot(N, uSunDirection) - 0.07) * 6.0;
           vec3 cloudCol = mix(vec3(0.05, 0.05, 0.10), vec3(1.0, 0.98, 0.95), dayMix);
           cloudCol = mix(cloudCol, vec3(1.0, 0.52, 0.26), exp(-band * band) * 0.55);
-          gl_FragColor = vec4(cloudCol, c * (0.45 + dayMix * 0.45));
+          gl_FragColor = vec4(cloudCol, c * (0.40 + dayMix * 0.45));
         }
       `,
       transparent: true,

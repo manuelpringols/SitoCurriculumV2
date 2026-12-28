@@ -4,6 +4,9 @@
 
 /* ─── Vertex shader pianeti ─── */
 export const PLANET_VERT = /* glsl */`
+  uniform vec3 uSunDirection;
+  varying vec3 vAxis;        // asse di rotazione, nel mondo
+  varying vec3 vSunLocal;    // direzione del sole, vista dal pianeta
   varying vec3 vWorldNormal;
   varying vec3 vWorldPosition;
   varying vec3 vLocalPosition;
@@ -17,6 +20,8 @@ export const PLANET_VERT = /* glsl */`
     vec4 worldPos   = modelMatrix * vec4(position, 1.0);
     vWorldPosition  = worldPos.xyz;
     vWorldNormal    = normalize(mat3(modelMatrix) * normal);
+    vAxis           = normalize(mat3(modelMatrix) * vec3(0.0, 1.0, 0.0));
+    vSunLocal       = normalize(uSunDirection * mat3(modelMatrix));
 
     vec4 mvPos      = viewMatrix * worldPos;
     vViewDir        = normalize(cameraPosition - vWorldPosition);
@@ -49,6 +54,25 @@ export const PLANET_LIGHT = /* glsl */`
     color += atm * fres * smoothstep(-0.35, 0.45, ndl) * (0.30 + forward * 1.1);
 
     return color;
+  }
+`;
+
+/* ─── Rilievo ricavato dalla texture: chiaro = alto, scuro = basso ───
+   Inclina la normale, così crateri e montagne prendono luce e ombra    */
+export const PLANET_RELIEF = /* glsl */`
+  varying vec3 vAxis;
+  float reliefHeight(sampler2D tex, vec2 uv) {
+    return sqrt(dot(texture2D(tex, uv).rgb, vec3(0.30, 0.59, 0.11)));
+  }
+  vec3 reliefNormal(sampler2D tex, vec2 uv, vec3 N, float amount) {
+    vec2  e = vec2(1.5 / 2048.0, 1.5 / 1024.0);
+    float dx = reliefHeight(tex, uv + vec2(e.x, 0.0)) - reliefHeight(tex, uv - vec2(e.x, 0.0));
+    float dy = reliefHeight(tex, uv + vec2(0.0, e.y)) - reliefHeight(tex, uv - vec2(0.0, e.y));
+    vec3  east  = cross(vAxis, N);
+    float polar = length(east);                       // ai poli la texture è schiacciata
+    east /= max(polar, 1e-3);
+    vec3  north = cross(N, east);
+    return normalize(N - (east * dx + north * dy) * amount * smoothstep(0.05, 0.45, polar));
   }
 `;
 

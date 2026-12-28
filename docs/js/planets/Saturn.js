@@ -65,8 +65,10 @@ export class Saturn extends Planet {
 
           vec3  N2  = normalize(vLocalPosition);
           float lat = N2.y;
-          float turb = fbm(vec3(N2.x*4.0, lat*16.0, N2.z*4.0) + uTime*0.015) * 0.06;
-          surface = clamp(surface + turb * vec3(0.08, 0.06, 0.02), 0.0, 1.0);
+          /* Fasce più leggibili e meno luce: prima il lato giorno era bruciato */
+          surface  = pow(surface, vec3(1.45, 1.55, 1.70)) * vec3(0.92, 0.88, 0.84);
+          float lanes = fbm(vec3(N2.x * 1.6, lat * 30.0, N2.z * 1.6) + uTime * 0.008);
+          surface *= 1.0 + lanes * 0.20;
 
           float polarHex = smoothstep(0.85, 0.92, abs(lat));
           surface = mix(surface, vec3(0.55, 0.45, 0.25), polarHex * 0.5);
