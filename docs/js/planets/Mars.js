@@ -52,7 +52,7 @@ export class Mars extends Planet {
 
           /* Illuminazione */
           vec3  N        = normalize(vWorldNormal);
-          vec3 color = lightPlanet(surface, surface * 0.05, N, normalize(vViewDir),
+          vec3 color = lightPlanet(surface, surface * mix(0.24, 0.075, ice), N, normalize(vViewDir),
             uSunDirection, vec3(1.0, 0.50, 0.32), 0.55, 0.55, 1.0);
           gl_FragColor = vec4(color, 1.0);
         }

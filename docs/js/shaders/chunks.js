@@ -52,6 +52,8 @@ export const PLANET_LIGHT = /* glsl */`
     float fres    = pow(1.0 - ndv, 3.5);
     float forward = pow(max(dot(-V, L), 0.0), 5.0);
     color += atm * fres * smoothstep(-0.35, 0.45, ndl) * (0.30 + forward * 1.1);
+    /* Filo di luce anche sul bordo in ombra: stacca il pianeta dal cielo nero */
+    color += atm * fres * (1.0 - dayMix) * 0.10;
 
     return color;
   }

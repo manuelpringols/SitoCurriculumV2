@@ -47,7 +47,7 @@ export class Mercury extends Planet {
           float horizon  = smoothstep(-0.03, 0.10, dot(smoothN, uSunDirection));
           float lightDot = max(dot(N, uSunDirection), 0.0);
           surface = pow(surface, vec3(1.18)) * vec3(1.12, 1.03, 0.92);
-          vec3 color = surface * (0.012 + horizon * (0.05 + lightDot * 0.95));
+          vec3 color = surface * (0.13 * (1.0 - horizon * 0.8) + horizon * (0.05 + lightDot * 0.95));
           gl_FragColor = vec4(color, 1.0);
         }
       `,

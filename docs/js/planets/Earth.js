@@ -71,9 +71,9 @@ export class Earth extends Planet {
           float lightDot = dot(N, uSunDirection);
           float dayMix   = smoothstep(-0.18, 0.22, lightDot);
 
-          /* Lato notte: luci città dalla nightmap + tenui emissioni */
+          /* Lato notte: colori leggibili, ghiaccio più basso perché non abbagli, luci città */
           vec3 V     = normalize(vViewDir);
-          vec3 night = surface * 0.035 + nightTex * 1.8 * (1.0 - dayMix) * 0.9;
+          vec3 night = surface * mix(0.34, 0.10, polarMask) + nightTex * 1.8 * (1.0 - dayMix) * 0.9;
 
           vec3 color = lightPlanet(surface, night, N, V,
             uSunDirection, vec3(0.30, 0.60, 1.0), 0.4, 0.78, 1.0);
@@ -133,7 +133,7 @@ export class Earth extends Planet {
           float dayMix = smoothstep(-0.15, 0.3, dot(N, uSunDirection));
           /* Nuvole arrossate dal tramonto lungo il terminatore */
           float band = (dot(N, uSunDirection) - 0.07) * 6.0;
-          vec3 cloudCol = mix(vec3(0.05, 0.05, 0.10), vec3(1.0, 0.98, 0.95), dayMix);
+          vec3 cloudCol = mix(vec3(0.17, 0.20, 0.28), vec3(1.0, 0.98, 0.95), dayMix);
           cloudCol = mix(cloudCol, vec3(1.0, 0.52, 0.26), exp(-band * band) * 0.55);
           gl_FragColor = vec4(cloudCol, c * (0.40 + dayMix * 0.45));
         }

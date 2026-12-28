@@ -52,7 +52,7 @@ export class Jupiter extends Planet {
 
           /* Illuminazione */
           vec3  Nw       = normalize(vWorldNormal);
-          vec3 color = lightPlanet(surface, surface * 0.10, Nw, normalize(vViewDir),
+          vec3 color = lightPlanet(surface, surface * 0.17, Nw, normalize(vViewDir),
             uSunDirection, vec3(1.0, 0.66, 0.36), 0.4, 0.80, 1.0);
 
           gl_FragColor = vec4(color, 1.0);

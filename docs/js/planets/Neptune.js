@@ -80,7 +80,7 @@ export class Neptune extends Planet {
           surface  = mix(surface, vec3(0.80, 0.92, 1.0), clouds * 0.72);
 
           /* ── Illuminazione ── */
-          vec3 color = lightPlanet(surface, surface * 0.05, normalize(vWorldNormal), normalize(vViewDir),
+          vec3 color = lightPlanet(surface, surface * 0.20, normalize(vWorldNormal), normalize(vViewDir),
             uSunDirection, vec3(0.24, 0.56, 1.0), 0.50, 0.50, 1.0);
 
           gl_FragColor = vec4(color, 1.0);

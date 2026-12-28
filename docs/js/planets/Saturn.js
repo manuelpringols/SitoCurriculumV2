@@ -83,7 +83,7 @@ export class Saturn extends Planet {
           float in01 = smoothstep(0.0, 0.03, ruv) * (1.0 - smoothstep(0.97, 1.0, ruv));
           sun -= ring * in01 * smoothstep(0.0, 0.05, t) * 0.80;
 
-          vec3 color = lightPlanet(surface, surface * 0.07, Nw, normalize(vViewDir),
+          vec3 color = lightPlanet(surface, surface * 0.17, Nw, normalize(vViewDir),
             uSunDirection, vec3(1.0, 0.80, 0.50), 0.6, 0.60, sun);
 
           gl_FragColor = vec4(color, 1.0);
