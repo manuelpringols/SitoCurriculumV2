@@ -282,6 +282,16 @@ img.emoji {
   animation: spin 0.8s linear infinite reverse;
 }
 
+#loading-progress {
+  margin-top: 10px;
+  min-height: 1.2em;
+  text-align: center;
+  font-family: var(--font-title);
+  font-size: 0.62rem;
+  letter-spacing: 0.2em;
+  color: var(--dim);
+}
+
 .loading-text {
   font-family: var(--font-body);
   font-size: 0.85rem;

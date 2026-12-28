@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 import { Planet } from './Planet.js';
+import { loadTexture } from '../utils/textures.js';
 import { NOISE_GLSL } from '../shaders/noise.js';
 import { PLANET_VERT, PLANET_LIGHT } from '../shaders/chunks.js';
 
 export class Jupiter extends Planet {
   constructor(scene, options = {}) {
-    const loader = new THREE.TextureLoader();
-    options._tex = loader.load('./textures/2k_jupiter.jpg',
-      t => { t.colorSpace = THREE.SRGBColorSpace; });
+    options._tex = loadTexture('2k_jupiter.webp');
 
     super(scene, {
       ...options,

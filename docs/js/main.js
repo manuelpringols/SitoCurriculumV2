@@ -17,6 +17,7 @@ import { Mercury } from './planets/Mercury.js';
 import { PostFX } from './effects/PostFX.js';
 import { SECTIONS } from './data.js';
 import { PANEL_DATA } from './panelData.js';
+import { texturesReady } from './utils/textures.js';
 import { Singularity } from './planets/Singularity.js';
 
 /* Nome del pianeta nelle due lingue: EARTH ◆ TERRA */
@@ -65,7 +66,8 @@ class App {
   /**
    * Compila gli shader e carica le texture sulla GPU mentre è visibile la
    * schermata di caricamento: farlo al primo frame bloccava la pagina.
-   * Se qualcosa va storto o la rete è lenta, dopo 6s si parte comunque.
+   * Se qualcosa va storto o la rete è lenta, dopo 12s si parte comunque: i
+   * pianeti mancanti compaiono appena arriva la loro texture.
    */
   async _preload() {
     const work = async () => {
@@ -87,16 +89,13 @@ class App {
 
       for (const tex of textures) {
         if (!tex.image?.width) continue;
-        /* Texture nitide anche verso il bordo del pianeta, dove si vedono di taglio */
-        if (!tex.isFramebufferTexture)
-          tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
         this.renderer.initTexture(tex);
         await new Promise(r => setTimeout(r));   // una per volta: niente blocco unico
       }
     };
 
     try {
-      await Promise.race([work(), new Promise(r => setTimeout(r, 6000))]);
+      await Promise.race([work(), new Promise(r => setTimeout(r, 12000))]);
     } catch (e) {
       console.warn('[Preload]', e);
     }
@@ -169,9 +168,6 @@ class App {
 
   /* ══════════════════════════════ SCENA ═══════════════════════════════ */
   _setupScene() {
-    this._texturesLoaded = new Promise(resolve => {
-      THREE.DefaultLoadingManager.onLoad = resolve;
-    });
     this.scene = new THREE.Scene();
     this.cosmicVeil = new CosmicVeil(this.scene, this.device);
     this.cosmicVeil.bake(this.renderer);
@@ -180,6 +176,10 @@ class App {
     this.milkyWay = new MilkyWay(this.scene, this.device);
     this.sun = new Sun(this.scene);
     this._spawnPlanets();
+    this._texturesLoaded = texturesReady((done, total) => {
+      const el = document.getElementById('loading-progress');
+      if (el) el.textContent = `${done} / ${total}`;
+    });
   }
 
   /**
@@ -191,6 +191,7 @@ class App {
   _spawnPlanets() {
     const ORBIT_SPEED = 0.175;           // un giro completo al minuto: il moto deve vedersi
     const SLOT = Math.PI / 3;
+    const PLANET_SCALE = 1.6;            // ingrandisce tutti i pianeti in proporzione (Genesi esclusa)
 
     const defs = [
       {
@@ -227,7 +228,7 @@ class App {
 
     defs.forEach((def) => {
       const p = new def.Class(this.scene, {
-        name: def.name, radius: def.radius, orbitRadius: def.orbitRadius,
+        name: def.name, radius: def.radius * (def.orbitRadius ? PLANET_SCALE : 1), orbitRadius: def.orbitRadius,
         orbitSpeed: ORBIT_SPEED, rotSpeed: def.rotSpeed, inclination: def.inclination,
         segments: this.device.planetSegments,
         startAngle: ((def.slot ?? 0) + 1) * SLOT,   // +1: all'avvio si vedono tutti e sei
@@ -269,7 +270,9 @@ class App {
     this.controls.autoRotate = false;
     this._hideLabel();
 
-    planet.freezeOrbit();
+    /* Si fermano tutte le orbite, non solo questa: se gli altri andassero avanti,
+       all'uscita questo pianeta avrebbe perso il suo posto */
+    this.planets.forEach(p => p.freezeOrbit());
 
     planet._scaleTarget = 1.0;
     planet._scaleCurrent = 1.0;
@@ -357,7 +360,7 @@ class App {
     if (this._zooming) return;
     this._zooming = true;
 
-    if (this._lockedPlanet) this._lockedPlanet.unfreezeOrbit();
+    this.planets.forEach(p => p.unfreezeOrbit());
 
     this._lockedPlanet = null;
     this._hideLabel();

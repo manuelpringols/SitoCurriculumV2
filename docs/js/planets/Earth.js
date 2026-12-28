@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Planet } from './Planet.js';
+import { loadTexture } from '../utils/textures.js';
 import { NOISE_GLSL } from '../shaders/noise.js';
 import { PLANET_VERT, PLANET_LIGHT } from '../shaders/chunks.js';
 
@@ -12,11 +13,8 @@ import { PLANET_VERT, PLANET_LIGHT } from '../shaders/chunks.js';
 export class Earth extends Planet {
   constructor(scene, options = {}) {
     /* Carica texture prima di chiamare super (che chiama _buildBody) */
-    const loader = new THREE.TextureLoader();
-    options._texDay = loader.load('./textures/2k_earth_daymap.jpg',
-      t => { t.colorSpace = THREE.SRGBColorSpace; });
-    options._texNight = loader.load('./textures/2k_earth_nightmap.jpg',
-      t => { t.colorSpace = THREE.SRGBColorSpace; });
+    options._texDay = loadTexture('2k_earth_daymap.webp', '#2f5f8f');
+    options._texNight = loadTexture('2k_earth_nightmap.webp', '#000');
 
     super(scene, {
       ...options,

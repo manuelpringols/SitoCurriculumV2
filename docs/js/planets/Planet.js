@@ -36,6 +36,12 @@ export class Planet {
     this._scaleTarget  = 1.0;
     this._scaleCurrent = 1.0;
 
+    /* Finché le texture non arrivano il pianeta resta invisibile, poi cresce
+       al suo posto: con una rete lenta prima si vedeva una palla nera */
+    const textures = Object.values(options).filter(v => v?.isTexture);
+    this._ready = textures.length === 0;
+    Promise.all(textures.map(t => t.userData.ready)).then(() => { this._ready = true; });
+
     this.orbitGroup = new THREE.Group();
     this.pivotGroup = new THREE.Group();
     this.bodyGroup  = new THREE.Group();
@@ -126,7 +132,10 @@ _buildAtmosphere() {
      * speed=9: ~12% per frame a 60fps, scala a 1.15 in ~12 frame (~0.2s).
      * Si applica a bodyGroup → scala mesh + atmosfera insieme.
      */
-    if (this._scaleCurrent !== this._scaleTarget) {
+    if (!this._ready) {
+      this._scaleCurrent = 0.001;
+      this.bodyGroup.scale.setScalar(this._scaleCurrent);
+    } else if (this._scaleCurrent !== this._scaleTarget) {
       const speed  = 9;
       const factor = 1 - Math.exp(-speed * delta);
       this._scaleCurrent += (this._scaleTarget - this._scaleCurrent) * factor;

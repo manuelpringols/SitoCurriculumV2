@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Planet }      from './Planet.js';
+import { loadTexture } from '../utils/textures.js';
 import { NOISE_GLSL }  from '../shaders/noise.js';
 import { PLANET_VERT, PLANET_LIGHT } from '../shaders/chunks.js';
 
@@ -16,13 +17,10 @@ const RING_DEFS = `
  */
 export class Saturn extends Planet {
   constructor(scene, options = {}) {
-    const loader = new THREE.TextureLoader();
 
-    options._texBody = loader.load('./textures/2k_saturn.jpg',
-      t => { t.colorSpace = THREE.SRGBColorSpace; });
+    options._texBody = loadTexture('2k_saturn.webp');
 
-    options._texRing = loader.load('./textures/2k_saturn_ring_alpha.png',
-      t => { t.colorSpace = THREE.SRGBColorSpace; });
+    options._texRing = loadTexture('2k_saturn_ring_alpha.png', 'transparent');
 
     super(scene, {
       ...options,
