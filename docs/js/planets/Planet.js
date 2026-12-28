@@ -46,6 +46,9 @@ export class Planet {
     this.pivotGroup = new THREE.Group();
     this.bodyGroup  = new THREE.Group();
     this.spinGroup  = new THREE.Group();
+    /* Gira attorno al proprio asse inclinato: con l'ordine predefinito era l'asse
+       stesso a girare, come una trottola (e gli anelli di Saturno ondeggiavano) */
+    this.spinGroup.rotation.order = 'ZYX';
     this.spinGroup.rotation.z = this.axialTilt;
 
     this.orbitGroup.rotation.x = this.inclination;

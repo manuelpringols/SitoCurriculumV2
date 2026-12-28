@@ -76,6 +76,7 @@ class App {
       const compiled = this.renderer.compileAsync(this.scene, this.camera);
       this.renderer.setRenderTarget(this.hyperSpace.target);
       const compiledSky = this.renderer.compileAsync(this.hyperSpace.traceScene, this.hyperSpace.traceCamera);
+      const compiledFlows = this.planets.map(p => p.flow?.compile(this.renderer));
       this.renderer.setRenderTarget(null);
 
       const textures = new Set();
@@ -85,7 +86,7 @@ class App {
         });
       });
 
-      await Promise.all([compiled, compiledSky, this._texturesLoaded]);
+      await Promise.all([compiled, compiledSky, ...compiledFlows, this._texturesLoaded]);
 
       for (const tex of textures) {
         if (!tex.image?.width) continue;
@@ -196,11 +197,11 @@ class App {
     const defs = [
       {
         Class: Earth, key: 'chisono', name: SECTIONS.chisono.title,
-        radius: 43, orbitRadius: 480, slot: 0, rotSpeed: 0.40, inclination: 0.04
+        radius: 43, orbitRadius: 480, slot: 0, rotSpeed: 0.20, inclination: 0.04
       },
       {
         Class: Mars, key: 'esperienze', name: SECTIONS.esperienze.title,
-        radius: 46, orbitRadius: 690, slot: 1, rotSpeed: 0.45, inclination: 0.07
+        radius: 46, orbitRadius: 690, slot: 1, rotSpeed: 0.22, inclination: 0.07
       },
       {
         Class: Saturn, key: 'istruzione', name: SECTIONS.istruzione.title,
@@ -208,15 +209,15 @@ class App {
       },
       {
         Class: Neptune, key: 'competenze', name: SECTIONS.competenze.title,
-        radius: 54, orbitRadius: 1160, slot: 5, rotSpeed: 0.42, inclination: 0.05
+        radius: 54, orbitRadius: 1160, slot: 5, rotSpeed: 0.20, inclination: 0.05
       },
       {
         Class: Jupiter, key: 'devops', name: SECTIONS.devops.title,
-        radius: 66, orbitRadius: 1400, slot: 4, rotSpeed: 0.55, inclination: 0.03
+        radius: 66, orbitRadius: 1400, slot: 4, rotSpeed: 0.28, inclination: 0.03
       },
       {
         Class: Mercury, key: 'contatti', name: SECTIONS.contatti.title,
-        radius: 32, orbitRadius: 1640, slot: 2, rotSpeed: 0.30, inclination: 0.02
+        radius: 32, orbitRadius: 1640, slot: 2, rotSpeed: 0.12, inclination: 0.02
       },
       {
         Class: Singularity, key: 'singularity', name: 'Genesi',
@@ -231,6 +232,7 @@ class App {
         name: def.name, radius: def.radius * (def.orbitRadius ? PLANET_SCALE : 1), orbitRadius: def.orbitRadius,
         orbitSpeed: ORBIT_SPEED, rotSpeed: def.rotSpeed, inclination: def.inclination,
         segments: this.device.planetSegments,
+        quality: this.device.quality,
         startAngle: ((def.slot ?? 0) + 1) * SLOT,   // +1: all'avvio si vedono tutti e sei
         sectionKey: def.key,
       });

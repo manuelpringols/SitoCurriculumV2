@@ -3,6 +3,7 @@ import { Planet }      from './Planet.js';
 import { loadTexture } from '../utils/textures.js';
 import { NOISE_GLSL }  from '../shaders/noise.js';
 import { PLANET_VERT, PLANET_LIGHT } from '../shaders/chunks.js';
+import { RingDebris, DEBRIS_GLSL } from './RingDebris.js';
 
 /* Anelli, in raggi del pianeta: usati sia dalla geometria sia dalle ombre */
 const RING_IN = 1.20;
@@ -31,6 +32,11 @@ export class Saturn extends Planet {
       axialTilt:           27 * Math.PI / 180,
     });
 
+    /* Gli anelli hanno la stessa inclinazione ma non la rotazione del corpo:
+       ogni frammento segue la sua orbita */
+    this.ringGroup = new THREE.Group();
+    this.ringGroup.rotation.z = this.axialTilt;
+    this.bodyGroup.add(this.ringGroup);
     this._buildRings();
   }
 
@@ -126,25 +132,52 @@ export class Saturn extends Planet {
         uCenter:       { value: new THREE.Vector3() },
         uRadius:       { value: this.radius },
         uRingNormal:   { value: new THREE.Vector3(0, 1, 0) },
+        uTime:         { value: 0 },
       },
       vertexShader: /* glsl */`
         varying vec2 vUv;
+        varying vec2 vRing;
         varying vec3 vWorldPos;
         void main() {
           vUv = uv;
+          vRing = position.xy;
           vec4 wp = modelMatrix * vec4(position, 1.0);
           vWorldPos = wp.xyz;
           gl_Position = projectionMatrix * viewMatrix * wp;
         }
       `,
-      fragmentShader: /* glsl */`
+      fragmentShader: RING_DEFS + DEBRIS_GLSL + /* glsl */`
+        uniform float     uTime;
         uniform sampler2D uTexture;
         uniform vec3      uSunDirection;
         uniform vec3      uCenter;
         uniform float     uRadius;
         uniform vec3      uRingNormal;
         varying vec2 vUv;
+        varying vec2 vRing;
         varying vec3 vWorldPos;
+
+        float hash(vec2 p) {
+          vec3 q = fract(vec3(p.xyx) * 0.1031);
+          q += dot(q, q.yzx + 33.33);
+          return fract((q.x + q.y) * q.z);
+        }
+
+        /* Grumi di materia: l'anello è diviso in corsie sottili, ognuna scorre
+           alla velocità della sua orbita. lanes = corsie, len = grumi per giro */
+        float clumps(float t, float ang, float lanes, float len) {
+          float lane = t * lanes;
+          float id   = floor(lane);
+          float r    = mix(RING_IN, RING_OUT, (id + 0.5) / lanes);
+          float a    = fract((ang + uTime * orbitRate(r)) / 6.2831853 + hash(vec2(id, 7.0))) * len;
+          float i    = floor(a);
+          float n    = mix(hash(vec2(i, id)), hash(vec2(mod(i + 1.0, len), id)), smoothstep(0.0, 1.0, a - i));
+          /* Sfuma verso i bordi della corsia: si legge un filo, non un mattoncino */
+          float e = abs(fract(lane) - 0.5) * 2.0;
+          n = mix(0.5, n, 1.0 - e * e * e);
+          /* Quando la corsia è più fine di un pixel torna alla media: niente sfarfallio */
+          return mix(n, 0.5, smoothstep(0.35, 1.0, fwidth(t) * lanes));
+        }
 
         void main() {
           vec4 ring = texture2D(uTexture, vUv);
@@ -156,15 +189,19 @@ export class Saturn extends Planet {
           float through = pow(max(dot(-V, uSunDirection), 0.0), 6.0);
           float light   = mix(0.50, 0.88, sameSide) + through * 0.55;
 
-          /* Ombra del pianeta: distanza dalla retta punto → sole */
-          vec3  rel    = vWorldPos - uCenter;
-          float along  = dot(rel, uSunDirection);
-          float dist   = length(rel - uSunDirection * along);
-          float shadow = (1.0 - smoothstep(uRadius * 0.94, uRadius * 1.04, dist))
-                       * step(along, 0.0);
+          float shadow = planetShadow(vWorldPos, uCenter, uSunDirection, uRadius);
 
           vec3  color = ring.rgb * vec3(1.0, 0.95, 0.87) * light * (1.0 - shadow * 0.94);
           float alpha = ring.a;
+
+          /* Da vicino il velo si sgrana, e nelle fasce rocciose si dirada: lì
+             la materia la fanno i sassi e la polvere di RingDebris */
+          float near  = nearness(distance(cameraPosition, vWorldPos));
+          float ang   = atan(vRing.y, vRing.x);
+          float grain = clumps(vUv.x, ang, 190.0, 420.0) * 0.40 + clumps(vUv.x, ang, 470.0, 1100.0) * 0.32
+                      + clumps(vUv.x, ang, 1300.0, 3600.0) * 0.28;
+          color *= mix(1.0, 0.66 + grain * 0.68, near);
+          alpha *= mix(1.0, 0.70 + grain * 0.45, near) * (1.0 - rockBand(vUv.x) * near * 0.62);
 
           if (alpha < 0.01) discard;
           gl_FragColor = vec4(color, alpha);
@@ -181,7 +218,21 @@ export class Saturn extends Planet {
     this.ringMesh = new THREE.Mesh(geo, this.ringMaterial);
     this.ringMesh.rotation.x  = Math.PI / 2;
     this.ringMesh.renderOrder = 2;
-    this.spinGroup.add(this.ringMesh);
+    this.ringGroup.add(this.ringMesh);
+
+    const { uSunDirection, uCenter, uRadius } = this.ringMaterial.uniforms;
+    this.debris = new RingDebris({
+      radius: this.radius, inner: innerR, outer: outerR,
+      quality: this.options.quality,
+      shared: { uSunDirection, uCenter, uRadius },
+    });
+    this.ringGroup.add(this.debris.group);
+    this.ringMesh.onBeforeRender = (renderer, scene, camera) => this.debris.prepare(renderer, camera);
+  }
+
+  _onUpdate(time) {
+    this.ringMaterial.uniforms.uTime.value = time;
+    this.debris.update(time);
   }
 
   updateSunDirection(sunWorldPos) {
