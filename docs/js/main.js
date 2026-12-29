@@ -307,7 +307,7 @@ class App {
     });
 
     const planetPos = planet.getWorldPosition();
-    const zoomDist = planet.radius * 4.5;
+    const zoomDist = planet.viewDistance?.(this.camera) ?? planet.radius * 4.5;
 
     const dir = new THREE.Vector3()
       .subVectors(this.camera.position, planetPos)

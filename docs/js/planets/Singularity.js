@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { NOISE_GLSL } from '../shaders/noise.js';
 import { ORDER_LENS } from '../scene/layers.js';
+import { AccretionFlow } from './AccretionFlow.js';
 
 /**
  * Singularity — buco nero con lensing gravitazionale.
@@ -9,6 +10,7 @@ import { ORDER_LENS } from '../scene/layers.js';
  *                      ottenuti seguendo la luce nello spazio curvo
  * 2. Outer halo      — alone viola con onde gravitazionali
  * 3. Spacetime lens  — piega la luce di ciò che sta dietro (stelle, nebulose)
+ * 4. Accretion flow  — braci che cadono verso il disco e getti dai poli
  */
 const DISK_TILT = Math.PI * 0.28;
 
@@ -16,6 +18,7 @@ export class Singularity {
     constructor(scene, opts = {}) {
         this.scene = scene;
         this.radius = opts.radius ?? 28;
+        this.quality = opts.quality ?? 'high';
         this.rotSpeed = opts.rotSpeed ?? 0.03;
         this.sectionKey = opts.sectionKey ?? 'singularity';
         this.atmosphereColor = 0x9900ff;
@@ -33,6 +36,9 @@ export class Singularity {
         this._buildOuterHalo();
         this._buildBlackHole();
         this._buildSpacetimeLens();
+        const { uDiskX, uDiskY, uDiskN } = this._holeMat.uniforms;
+        this.flowAround = new AccretionFlow(this.radius, { uDiskX, uDiskY, uDiskN }, this.quality);
+        this.bodyGroup.add(this.flowAround.group);
         this._buildHitbox();
 
         this.mesh = this._hitboxMesh; 
@@ -68,6 +74,7 @@ export class Singularity {
                 uDiskY: { value: new THREE.Vector3(0, 1, 0) },
                 uDiskN: { value: new THREE.Vector3(0, 0, 1) },
             },
+            defines: { FINE: this.quality === 'high' ? 1 : 0 },
             vertexShader: /* glsl */`
         uniform float uRadius;
         varying vec3  vRay;
@@ -89,7 +96,7 @@ export class Singularity {
           gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
         }
       `,
-            fragmentShader: /* glsl */`
+            fragmentShader: NOISE_GLSL + /* glsl */`
         uniform float uTime;
         uniform vec3  uDiskX, uDiskY, uDiskN;
         varying vec3  vRay;
@@ -102,6 +109,8 @@ export class Singularity {
         #define DISK_OUT 6.8
         #define STEPS  64
 
+        float gNear;                 // 1 = da vicino: solo lì servono i dettagli più fini
+
         /* Filamenti di plasma trascinati dalla rotazione */
         float plasma(vec2 q, float r, float v, float t) {
           float ang = mix(2.6, 0.45, sqrt(v)) * t;
@@ -112,7 +121,76 @@ export class Singularity {
           float f = sin((d.x + d.y) * 6.0 + v * 92.0 + b * 1.5)      * 0.5 + 0.5;
           /* Solchi concentrici sottili, come nei vecchi anelli: danno nitidezza da vicino */
           float g = sin(v * 210.0 + a * 3.0) * sin(v * 133.0 - b * 2.0) * 0.5 + 0.5;
-          return a * 0.34 + b * 0.28 + f * 0.18 + g * 0.20;
+          float base = a * 0.34 + b * 0.28 + f * 0.18 + g * 0.20;
+          if (gNear < 0.01) return base;
+
+          /* Da vicino il plasma si risolve in fili sottili, con solchi scuri in mezzo */
+          #if FINE
+          float n1 = snoise(vec3(d * 2.4, v * 30.0));
+          float n2 = snoise(vec3(d * 4.6, v * 105.0 + n1 * 1.8));
+          float n3 = snoise(vec3(d * 9.0, v * 290.0 + n2 * 1.3));
+          float wire = pow(1.0 - abs(n2), 4.0) * 0.55 + pow(1.0 - abs(n3), 3.0) * 0.30;
+          #else
+          float n1 = a - 0.5;                 // telefoni: un solo strato di fili
+          float wire = pow(1.0 - abs(snoise(vec3(d * 4.6, v * 105.0 + n1 * 2.4))), 4.0) * 0.75;
+          #endif
+          return mix(base, clamp(base * (0.80 + n1 * 0.30) + wire * 0.52 - 0.10, 0.0, 1.25), gNear);
+        }
+
+        /* Bolle incandescenti: nascono nel disco, orbitano e si stirano in una scia */
+        float hotSpots(float r, float ang) {
+          float sum = 0.0;
+          for (int i = 0; i < 4; i++) {
+            float fi   = float(i);
+            float at   = 2.45 + fi * 0.85;
+            float dr   = r - at;
+            if (abs(dr) > 0.6) continue;
+            float beat = uTime / (13.0 + fi * 4.0) + fi * 0.31;
+            float age  = fract(beat);
+            float spin = mix(2.6, 0.45, sqrt((at - DISK_IN) / (DISK_OUT - DISK_IN)));
+            float da   = mod(ang + spin * uTime + floor(beat) * 2.4 + fi * 1.7 + 3.14159, 6.28318) - 3.14159;
+            float body = da < 0.0 ? exp(-da * da * 190.0) : exp(-da * (2.2 + 3.0 * (1.0 - age)));
+            float slim = 34.0 + 90.0 * clamp(da, 0.0, 1.0);
+            sum += body * exp(-dr * dr * slim) * smoothstep(0.0, 0.12, age) * (1.0 - smoothstep(0.55, 1.0, age));
+          }
+          return sum;
+        }
+
+        vec3 diskColor(float v) {
+          vec3 col = mix(vec3(1.00, 0.90, 0.72), vec3(1.00, 0.50, 0.12), smoothstep(0.00, 0.28, v));
+          col = mix(col, vec3(0.62, 0.12, 0.02), smoothstep(0.24, 0.66, v));
+          return mix(col, vec3(0.16, 0.02, 0.01), smoothstep(0.60, 1.00, v));
+        }
+
+        /* Doppler: il lato che ruota verso di noi è più luminoso */
+        float beaming(vec3 p, float r, vec3 dir) {
+          vec3  vel  = cross(uDiskN, p / r) * -0.30 / sqrt(r / DISK_IN);
+          float beam = 1.0 / (1.0 + dot(vel, dir));
+          return beam * beam * beam;
+        }
+
+        /* Oltre l'ultima orbita stabile niente resta in piedi: fili di plasma che
+           precipitano a spirale e si spengono avvicinandosi all'orizzonte */
+        vec4 plunge(vec3 p, vec3 dir, float r) {
+          float k = clamp((r - RS) / (DISK_IN - RS), 0.0, 1.0);
+          float ang = atan(dot(p, uDiskY), dot(p, uDiskX));
+          float s   = ang + 3.4 * log(r) + uTime * 2.3;
+          vec2  c   = vec2(cos(s), sin(s));
+          float n   = snoise(vec3(c * 2.6, r * 1.6 + uTime * 0.7));
+          float str = pow(1.0 - abs(n), 7.0) * 0.8;
+          #if FINE
+          float m   = snoise(vec3(c * 6.5, r * 2.4 + uTime * 1.1));
+          str += pow(1.0 - abs(m), 6.0) * 0.35;
+          #endif
+          str *= smoothstep(0.12, 0.80, k) * k * (1.0 - smoothstep(0.86, 1.0, k) * 0.85);
+          return vec4(vec3(1.0, 0.66, 0.34) * beaming(p, r, dir) * sqrt(max(1.0 - RS / r, 0.0)) * 1.1, min(str, 1.0) * 0.55);
+        }
+
+        /* Quanta parte del tratto h0→h1 sta nello strato di gas spesso H (gaussiana integrata) */
+        float slab(float h0, float h1, float H) {
+          float dh = h1 - h0;
+          if (abs(dh) < 1e-3) return exp(-h0 * h0 / (H * H));
+          return 0.886 * H * (tanh(1.2 * h1 / H) - tanh(1.2 * h0 / H)) / dh;
         }
 
         /* Colore (rgb) e opacità (a) del disco nel punto p, visto lungo dir */
@@ -129,21 +207,20 @@ export class Singularity {
           float w  = abs(t1 / T - 0.5) * 2.0;
           float pl = mix(plasma(q, r, v, t1 - T * 0.5), plasma(q, r, v, t2 - T * 0.5), w);
 
-          vec3 col = mix(vec3(1.00, 0.90, 0.72), vec3(1.00, 0.50, 0.12), smoothstep(0.00, 0.28, v));
-          col = mix(col, vec3(0.62, 0.12, 0.02), smoothstep(0.24, 0.66, v));
-          col = mix(col, vec3(0.16, 0.02, 0.01), smoothstep(0.60, 1.00, v));
-          col *= 0.12 + pl * pl * 1.75;
+          /* Due bracci di densità, lenti e larghi, sotto i filamenti */
+          float ang = atan(q.y, q.x);
+          pl *= 1.0 + 0.20 * sin(2.0 * (ang + uTime * 0.32) - 7.0 * log(r));
 
-          /* Doppler: il lato che ruota verso di noi è più luminoso */
-          vec3  vel  = cross(uDiskN, p / r) * -0.30 / sqrt(r / DISK_IN);
-          float beam = 1.0 / (1.0 + dot(vel, dir));
-          col *= beam * beam * beam;
+          vec3 col = diskColor(v) * (0.12 + pl * pl * 1.75);
+          float hot = hotSpots(r, ang);
+          col += vec3(1.0, 0.80, 0.52) * hot * 0.85;
+          col *= beaming(p, r, dir);
 
           /* Redshift: vicino all'orizzonte la luce fatica a uscire */
           col *= sqrt(max(1.0 - RS / r, 0.0)) * 1.15;
 
-          float a = smoothstep(0.0, 0.07, v) * smoothstep(1.0, 0.55, v);
-          return vec4(col, a * (0.62 + pl * 0.36));
+          float a = smoothstep(-0.01, 0.10, v) * smoothstep(1.0, 0.55, v);
+          return vec4(col, a * min(0.62 + pl * 0.36 + hot * 0.3, 1.0));
         }
 
         void main() {
@@ -153,6 +230,7 @@ export class Singularity {
 
           /* Fuori dalla sfera utile si salta direttamente al suo bordo */
           float r0 = length(pos);
+          gNear = 1.0 - smoothstep(9.0, 26.0, r0);
           if (r0 > BOUND) {
             float disc = toward * toward - r0 * r0 + BOUND * BOUND;
             if (disc < 0.0 || toward > 0.0) discard;
@@ -180,8 +258,23 @@ export class Singularity {
             pos += vel * dt;
 
             float now = dot(pos, uDiskN);
+
+            /* Il disco ha uno spessore: gas tenue sopra e sotto, che di taglio si somma
+               in una fascia luminosa */
+            vec3  mid = (prev + pos) * 0.5;
+            float rm  = length(mid);
+            float vm  = (rm - DISK_IN) / (DISK_OUT - DISK_IN);
+            if (vm > 0.0 && vm < 1.0) {
+              float gas = slab(side, now, 0.035 + 0.022 * rm) * distance(prev, pos) * 0.20
+                        * smoothstep(0.0, 0.10, vm) * smoothstep(1.0, 0.45, vm);
+              acc.rgb += (1.0 - acc.a) * gas * (diskColor(vm) + vec3(0.10, 0.03, 0.0)) * 0.90 * beaming(mid, rm, normalize(vel));
+              acc.a   += (1.0 - acc.a) * (1.0 - exp(-gas * 0.45));
+            }
+
             if (now * side < 0.0) {
-              vec4 d = disk(mix(prev, pos, side / (side - now)), normalize(vel));
+              vec3  at = mix(prev, pos, side / (side - now)), going = normalize(vel);
+              float ra = length(at);
+              vec4  d  = ra > DISK_IN ? disk(at, going) : plunge(at, going, max(ra, RS));
               /* La seconda immagine si comprime a ridosso dell'ombra: lì sfuma */
               if (hits == 1) d.a *= smoothstep(B_CRIT + 0.01, B_CRIT + 0.10, b);
               acc.rgb += (1.0 - acc.a) * d.a * d.rgb;
@@ -189,6 +282,7 @@ export class Singularity {
               /* Dalla terza immagine in poi il disco è più sottile di un pixel
                  (puntini seghettati): lì basta l'anello di fotoni qui sotto */
               if (++hits == 2) break;
+              gNear = 0.0;                    // nella seconda immagine i fili fini sfarfallano
             }
             side = now;
           }
@@ -218,6 +312,8 @@ export class Singularity {
         const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
         mesh.frustumCulled = false;          // la dimensione la decide il vertex shader
         mesh.renderOrder = 1;                // sopra l'alone, così l'ombra resta nera
+        mesh.onBeforeRender = (_r, _s, camera) =>
+            this.flowAround.faceCamera(camera, this.bodyGroup.position);
         this.bodyGroup.add(mesh);
     }
 
@@ -416,6 +512,12 @@ export class Singularity {
         return v;
     }
 
+    /* Distanza da cui il disco entra per intero nello schermo, anche in verticale */
+    viewDistance(camera) {
+        const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+        return this.radius * 7.2 / (tan * Math.min(camera.aspect, 1));
+    }
+
     freezeOrbit() { }
     unfreezeOrbit() { }
     highlight(_on) { }
@@ -432,6 +534,7 @@ export class Singularity {
         this._diskMatrix.makeRotationFromEuler(this._diskEuler)
             .extractBasis(uDiskX.value, uDiskY.value, uDiskN.value);
 
+        this.flowAround.update(time);
         this._shaderMats.forEach(m => { m.uniforms.uTime.value = time; });
     }
 }

@@ -10,6 +10,10 @@ import * as THREE from 'three';
  * Il perno non è fisso sul sole: zoomando si sposta verso ciò che si punta,
  * allontanandosi torna da solo al centro del sistema. In ogni caso perno e
  * camera restano dentro LIMITS e fuori da sole e pianeti.
+ *
+ * La singolarità sta fuori da quei limiti e ha una zona tutta sua (OUTPOST):
+ * zoomandoci sopra il perno si sposta su di lei, continuando ad allontanarsi
+ * oltre il massimo si torna al sistema solare.
  */
 const LIMITS = {
   pivotRadius: 1750,     // appena oltre l'orbita più esterna (1640)
@@ -17,6 +21,13 @@ const LIMITS = {
   cameraRadius: 3800,    // le stelle partono da 5000
   sunRadius: 260,        // il sole ha raggio 200
   planetFactor: 1.8,     // distanza minima da un pianeta, in raggi
+};
+const OUTPOST = {
+  minFactor: 3,          // distanza minima e massima dalla singolarità, in raggi
+  maxFactor: 58,
+  panFactor: 14,         // quanto ci si può spostare di lato
+  aimFactor: 9,          // bersaglio per lo zoom: tutto il disco, non solo il centro
+  exitPush: 0.5,         // zoom in più, oltre il massimo, che serve per andarsene
 };
 const HOME_DISTANCE = 1900;  // da qui in poi il perno è di nuovo sul sole
 const MIN_DISTANCE = 120;
@@ -46,6 +57,12 @@ export class Navigation {
     this._home = 0;                        // quota di ritorno verso il sole (0…1)
     this._pan = new THREE.Vector2();
     this._cursor = new THREE.Vector2();    // puntatore in coordinate -1…1
+
+    this._outpost = null;                  // la singolarità, quando si naviga attorno a lei
+    this._centering = false;               // il perno la sta raggiungendo
+    this._leaving = false;                 // si sta tornando al sistema solare
+    this._push = 0;                        // zoom accumulato oltre il massimo
+    this._aimed = null;                    // pianeta sotto il puntatore, da _findAnchor()
 
     this._lastTime = -Infinity;
     this._lastIsPad = false;
@@ -178,6 +195,19 @@ export class Navigation {
   stop() {
     this._theta = this._phi = this._zoom = this._home = 0;
     this._pan.set(0, 0);
+    this._leaving = false;
+    this._setOutpost(null);
+  }
+
+  _setOutpost(planet) {
+    if (planet === this._outpost) return;
+    this._outpost = planet;
+    this._centering = !!planet;
+    this._push = 0;
+    this._home = 0;
+    /* OrbitControls ha limiti suoi: attorno alla singolarità valgono quelli di qui */
+    this.controls.minDistance = planet ? planet.radius * OUTPOST.minFactor : MIN_DISTANCE;
+    this.controls.maxDistance = planet ? Infinity : LIMITS.cameraRadius;
   }
 
   _rotate(dTheta, dPhi) {
@@ -206,6 +236,10 @@ export class Navigation {
 
   /* Riporta il perno nei limiti. Più si è lontani, più è trattenuto vicino al sole */
   _limitPivot(p, dist) {
+    if (this._outpost) {
+      const c = this._outpost.getWorldPosition();
+      return p.sub(c).clampLength(0, this._outpost.radius * OUTPOST.panFactor).add(c);
+    }
     const max = LIMITS.pivotRadius
       * THREE.MathUtils.clamp((2 * HOME_DISTANCE - dist) / HOME_DISTANCE, 0, 1);
     const flat = Math.hypot(p.x, p.z);
@@ -218,6 +252,16 @@ export class Navigation {
   }
 
   _zoomBy(scale) {
+    if (scale < 1) {
+      this._findAnchor();
+      if (this._aimed && this._isOutside(this._aimed)) {
+        this._leaving = false;
+        this._setOutpost(this._aimed);
+      }
+    }
+    if (this._leaving) return;
+    if (this._outpost) return this._zoomOutpost(scale);
+
     const { target } = this.controls;
     const pos = this.camera.position;
     const dist = pos.distanceTo(target);
@@ -227,7 +271,6 @@ export class Navigation {
     if (k < 1) {
       /* Avvicinandosi: il punto sotto il puntatore resta fermo sullo schermo */
       this._home = 0;
-      this._findAnchor();
       pos.sub(this._anchor).multiplyScalar(k).add(this._anchor);
       target.sub(this._anchor).multiplyScalar(k).add(this._anchor);
     } else if (k > 1) {
@@ -238,6 +281,28 @@ export class Navigation {
     }
   }
 
+  /* Attorno alla singolarità si zooma sempre verso il perno, cioè verso di lei */
+  _zoomOutpost(scale) {
+    const { target } = this.controls;
+    const pos = this.camera.position;
+    const { radius } = this._outpost;
+    const pivot = this._centering ? this._outpost.getWorldPosition() : target;
+    const dist = pos.distanceTo(pivot);
+    const max = Math.max(radius * OUTPOST.maxFactor, scale < 1 ? dist : 0);
+    const next = THREE.MathUtils.clamp(dist * scale, radius * OUTPOST.minFactor, max);
+    pos.sub(pivot).multiplyScalar(next / dist).add(pivot);
+
+    /* Arrivati al massimo ci si ferma; insistendo si torna al sistema solare */
+    this._push = scale > 1 && next === max ? this._push + Math.log(scale) : 0;
+    if (this._push > OUTPOST.exitPush) {
+      this._setOutpost(null);
+      this._leaving = true;
+      this.controls.maxDistance = Infinity;
+    }
+  }
+
+  _isOutside(planet) { return planet.getWorldPosition().length() > LIMITS.pivotRadius; }
+
   /* Cosa c'è sotto il puntatore: un pianeta, il sole o il punto alla distanza del perno */
   _findAnchor() {
     this.camera.updateMatrixWorld();
@@ -245,17 +310,19 @@ export class Navigation {
     const { ray } = this._ray;
 
     let best = Infinity;
-    const test = (center, radius) => {
+    this._aimed = null;
+    const test = (center, radius, planet = null) => {
       const along = this._v.subVectors(center, ray.origin).dot(ray.direction);
       if (along > 0 && along < best && ray.distanceToPoint(center) < radius) {
         best = along;
         this._anchor.copy(center);
+        this._aimed = planet;
       }
     };
     test(this._w.set(0, 0, 0), 200);
     for (const p of this.getPlanets()) {
       const c = p.getWorldPosition();
-      if (c.length() < LIMITS.pivotRadius) test(c, p.radius * 1.5);
+      test(c, p.radius * (this._isOutside(p) ? OUTPOST.aimFactor : 1.5), p);
     }
     if (best < Infinity) return;
 
@@ -269,6 +336,12 @@ export class Navigation {
   _confine(spring) {
     const { target } = this.controls;
     const pos = this.camera.position;
+
+    if (this._leaving) this._leave(spring);
+    if (this._outpost || this._leaving) {
+      this._confineOutpost(spring);
+      return;
+    }
 
     /* Perno: rientro elastico, spostando anche la camera così non c'è strappo */
     const dist = pos.distanceTo(target);
@@ -290,6 +363,33 @@ export class Navigation {
       const b = target.dot(dir);
       const reach = Math.sqrt(Math.max(0, b * b - target.lengthSq() + LIMITS.cameraRadius ** 2)) - b;
       pos.copy(target).addScaledVector(dir, reach);
+    }
+  }
+
+  _confineOutpost(spring) {
+    const { target } = this.controls;
+    if (this._centering) {
+      /* Solo il perno: la camera resta dov'è e si gira verso la singolarità */
+      const c = this._outpost.getWorldPosition();
+      target.lerp(c, spring * 0.5);
+      if (target.distanceTo(c) < 2) { target.copy(c); this._centering = false; }
+    }
+    for (const p of this.getPlanets()) {
+      this._pushOut(p.getWorldPosition(), p.radius * (this._isOutside(p) ? OUTPOST.minFactor * 0.95 : LIMITS.planetFactor));
+    }
+    this.keepOutOfSun();
+  }
+
+  /* Ritorno: il perno scivola sul sole e la camera rientra nel bordo esterno */
+  _leave(spring) {
+    const { target } = this.controls;
+    const pos = this.camera.position;
+    const inside = LIMITS.cameraRadius * 0.97;
+    target.multiplyScalar(1 - spring * 0.35);
+    if (pos.length() > inside) pos.multiplyScalar(1 - (1 - inside / pos.length()) * spring * 0.35);
+    if (target.length() < 20 && pos.length() < LIMITS.cameraRadius) {
+      this._leaving = false;
+      this.controls.maxDistance = LIMITS.cameraRadius;
     }
   }
 
